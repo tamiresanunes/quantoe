@@ -57,6 +57,12 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `CORS_ORIGINS` | não | Origens permitidas, separadas por vírgula. |
 | `LOG_LEVEL` | não | Nível de log do Pino (padrão `info`). |
 | `NODE_ENV` | não | `development`, `test` ou `production`. |
+| `SUPABASE_URL` | sim | URL do projeto Supabase (`https://<projeto>.supabase.co`). |
+| `SUPABASE_ANON_KEY` | sim | Chave pública (anon/publishable). |
+| `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Fica só no backend, nunca no app. |
+| `SUPABASE_JWT_SECRET` | não | Só para projetos que ainda assinam tokens com o "Legacy JWT secret" (HS256). Sem ela, a API valida os tokens pelas chaves públicas (JWKS) do projeto. |
+| `PASSWORD_RESET_REDIRECT_URL` | não | Página aberta pelo link do e-mail de redefinição de senha. |
+| `TEST_DATABASE_URL` | não | Banco usado pelos testes de integração (`*.int.test.ts`). Sem ela, esses testes são pulados. |
 
 A configuração é validada na inicialização (`src/config/env.ts`); a API não sobe se faltar algo obrigatório.
 
@@ -80,6 +86,36 @@ backend/
 
 Cada domínio fica em `src/modules/<dominio>/` com `<dominio>.routes.ts` (HTTP), `<dominio>.service.ts` (regras de negócio) e, quando precisar, `<dominio>.repository.ts` (acesso ao Prisma). Pastas são criadas junto com o código real de cada issue.
 
+## Autenticação (RF01, RF02)
+
+A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na tabela `users`, com o mesmo id do Supabase. O app fala só com a API: quem chama o Supabase é o backend.
+
+| Rota | Autenticada | O que faz |
+| --- | --- | --- |
+| `POST /auth/register` | não | Cadastro com `name`, `email`, `password` e `photoUrl` opcional. Devolve `201 { user, session }`. `session` é `null` se o projeto exigir confirmação de e-mail. |
+| `POST /auth/login` | não | Login com `email` e `password`. Devolve `{ user, session }`. |
+| `POST /auth/refresh` | não | Troca `refreshToken` por uma nova sessão. |
+| `POST /auth/logout` | sim | Encerra a sessão do token enviado. `204`. |
+| `POST /auth/forgot-password` | não | Envia o e-mail de redefinição. Sempre `204`, para não revelar quais e-mails existem. |
+| `GET /me` | sim | Perfil do usuário logado. |
+| `PATCH /me` | sim | Altera `name`, `photoUrl`, `email` ou `newPassword`. Trocar e-mail ou senha exige `currentPassword`. |
+
+`session` tem `accessToken`, `refreshToken` e `expiresAt` (segundos Unix). Rotas autenticadas exigem o cabeçalho `Authorization: Bearer <accessToken>`; sem ele, ou com token inválido, expirado ou de outro projeto, a resposta é `401`.
+
+**Regras:**
+
+- E-mail é guardado em minúsculas e é único (`409 CONFLICT` se já existir).
+- Senha com 8 a 72 caracteres (o mesmo mínimo do app; 72 é o limite do Supabase).
+- `photoUrl` precisa ser uma URL `http(s)`. O envio da imagem para o Storage será tratado na integração (#25).
+- O id do usuário vem sempre do token, nunca do corpo da requisição.
+- Se o perfil não puder ser salvo depois do cadastro no Supabase, a conta criada no Supabase é apagada. Se alguém logar com uma conta que existe só no Supabase, o perfil é criado no login.
+
+**Para usar um projeto Supabase de verdade:**
+
+1. Crie um projeto em [supabase.com](https://supabase.com) e copie, em *Project Settings → API*, a URL, a chave anon/publishable e a chave service_role/secret para o `.env`.
+2. Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**. Desligado, o cadastro já devolve a sessão (é o que o app espera hoje). Ligado, o usuário precisa confirmar o e-mail antes do primeiro login.
+3. Opcional: usar o mesmo projeto como banco. Em *Connect*, copie a conexão do pooler (porta 6543, com `?pgbouncer=true`) para `DATABASE_URL` e a conexão direta (porta 5432) para `DIRECT_URL`, e rode `npm run db:deploy`.
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
@@ -92,7 +128,11 @@ Os serviços lançam as classes de `src/lib/errors.ts` (`ValidationError` 400, `
 
 **Validação.** Body, params e query são validados com Zod via `parseInput(schema, dados)` (`src/lib/validation.ts`).
 
-**Testes.** Use `buildApp({ prisma })` com `app.inject(...)`; o `PrismaClient` é injetado, então os testes podem usar um cliente falso ou um banco de teste.
+**Testes.** Use `buildTestApp()` (`test/support/fakes.ts`), que monta a API com um provedor de autenticação em memória, um repositório de usuários em memória e tokens assinados de verdade. Testes que precisam de PostgreSQL têm o sufixo `.int.test.ts` e só rodam com `TEST_DATABASE_URL`:
+
+```bash
+TEST_DATABASE_URL="<url do banco local>" npm test
+```
 
 ## Decisões do schema inicial
 
@@ -107,5 +147,6 @@ Os serviços lançam as classes de `src/lib/errors.ts` (`ValidationError` 400, `
 
 ## Pendências para as próximas issues
 
-- Popular as marcas predefinidas (#19) e definir as regras de autenticação com Supabase (#17).
+- Popular as marcas predefinidas (#19).
+- Enviar fotos de perfil, logo e peças para o Supabase Storage (integração, #25).
 - Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).
