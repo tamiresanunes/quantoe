@@ -1,15 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { buildApp } from '../src/app.js';
 import { NotFoundError } from '../src/lib/errors.js';
-import type { PrismaClient } from '../src/lib/prisma.js';
 import { parseInput } from '../src/lib/validation.js';
-
-function fakePrisma(queryRaw: () => Promise<unknown>): PrismaClient {
-  return { $queryRaw: vi.fn(queryRaw) } as unknown as PrismaClient;
-}
+import { buildTestApp, fakePrisma } from './support/fakes.js';
 
 let app: FastifyInstance | undefined;
 
@@ -20,9 +15,7 @@ afterEach(async () => {
 
 describe('GET /health', () => {
   it('retorna ok quando o banco responde', async () => {
-    app = await buildApp({
-      prisma: fakePrisma(async () => [{ '?column?': 1 }]),
-    });
+    app = (await buildTestApp()).app;
 
     const response = await app.inject({ method: 'GET', url: '/health' });
 
@@ -31,11 +24,13 @@ describe('GET /health', () => {
   });
 
   it('retorna 503 quando o banco está indisponível', async () => {
-    app = await buildApp({
-      prisma: fakePrisma(async () => {
-        throw new Error('connection refused');
-      }),
-    });
+    app = (
+      await buildTestApp({
+        prisma: fakePrisma(async () => {
+          throw new Error('connection refused');
+        }),
+      })
+    ).app;
 
     const response = await app.inject({ method: 'GET', url: '/health' });
 
@@ -46,7 +41,7 @@ describe('GET /health', () => {
 
 describe('tratamento de erros', () => {
   async function appWithTestRoutes(): Promise<FastifyInstance> {
-    const instance = await buildApp({ prisma: fakePrisma(async () => []) });
+    const { app: instance } = await buildTestApp();
     const bodySchema = z.object({ name: z.string().min(1, 'Informe o nome') });
 
     instance.post('/test/validation', async (request) => {
