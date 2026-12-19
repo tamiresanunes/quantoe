@@ -1,5 +1,8 @@
 {
-  "eslint.workingDirectories": ["./frontend"],
+  "eslint.workingDirectories": [
+    "./frontend",
+    "./backend"
+  ],
   "eslint.nodePath": "./frontend/node_modules",
   "js/ts.tsdk.path": "./frontend/node_modules/typescript/lib",
   "editor.codeActionsOnSave": {
