@@ -2,7 +2,7 @@
 
 > Precificação assistida e gestão de estoque para brechós.
 
-**Status:** planejamento concluído; estrutura inicial do aplicativo Expo em implementação na issue #01. Backend ainda não iniciado.
+**Status:** frontend com dados simulados concluído (issues #01–#15); backend em implementação (milestone 06, a partir da issue #16).
 
 O **QuantoÉ** é um aplicativo mobile para proprietários de brechós, vendedores independentes e pequenos negócios de moda circular. Permite organizar peças em uma ou mais lojas, receber sugestões padronizadas de preço e acompanhar indicadores e alertas de estoque.
 
@@ -57,7 +57,7 @@ quantoe/
 │   │   ├── types/          # Tipos compartilhados no app
 │   │   └── utils/          # Utilitários puros
 │   └── assets/
-├── backend/                # API Fastify (a implementar na milestone 06)
+├── backend/                # API Fastify + Prisma (milestone 06)
 │   ├── src/
 │   │   ├── modules/        # Domínios da API
 │   │   ├── plugins/        # Plugins e infraestrutura Fastify
@@ -70,7 +70,7 @@ quantoe/
 └── README.md
 ```
 
-**Atenção:** esta é a estrutura alvo. O projeto Expo e as rotas iniciais já existem em `frontend/`; os demais módulos serão criados conforme as issues. A criação efetiva do backend ocorrerá na milestone 06.
+**Atenção:** esta é a estrutura alvo. O projeto Expo e as rotas iniciais já existem em `frontend/`; os demais módulos serão criados conforme as issues. O backend foi iniciado na issue #16; os módulos de domínio serão criados nas issues #17–#24.
 
 ## Estratégia de desenvolvimento
 
@@ -102,7 +102,7 @@ npm install
 npm run start
 ```
 
-O backend terá instruções próprias após sua inicialização na milestone 06. Não é necessário executar PostgreSQL ou Supabase para desenvolver as primeiras telas com mocks.
+Para rodar a API, siga [backend/README.md](backend/README.md). O app continua funcionando com mocks sem precisar do backend.
 
 ## Convenções e documentação
 
