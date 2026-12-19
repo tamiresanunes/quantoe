@@ -28,6 +28,7 @@ Copie a URL mostrada para `DATABASE_URL` no `.env` (sem os parâmetros depois de
 
 ```bash
 npm run db:deploy   # aplica as migrations existentes
+npm run db:seed     # insere as marcas predefinidas
 npm run dev         # API em http://localhost:3333 com recarga automática
 ```
 
@@ -44,6 +45,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `npm run lint` / `npm run format` | ESLint e Prettier |
 | `npm run db:migrate` | Cria uma nova migration a partir de mudanças no `schema.prisma` |
 | `npm run db:deploy` | Aplica as migrations pendentes (uso em produção/CI) |
+| `npm run db:seed` | Insere as marcas predefinidas (pode ser repetido) |
 | `npm run db:generate` | Regera o cliente Prisma |
 | `npm run db:studio` | Abre o Prisma Studio |
 
@@ -138,6 +140,43 @@ Todas as rotas exigem `Authorization: Bearer <accessToken>`. O proprietário é 
 - A loja ativa é escolha do app; a API não guarda essa informação.
 - Outros módulos que recebem `storeId` (peças, preferências, alertas) devem validar a propriedade com `storesService.getOwnedStore(ownerId, storeId)`.
 
+## Categorias e marcas (RF04, RF05)
+
+Rotas autenticadas. Erros de nome repetido e de exclusão bloqueada respondem `409`.
+
+**Categorias** são do usuário e valem para todas as suas lojas. Todo usuário novo começa com as categorias padrão do app (Casacos, Vestidos, Calças, Camisas, Acessórios, Saias e Malhas).
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /categories` | Lista as categorias do usuário. |
+| `POST /categories` | Cria com `name` (até 40), `icon`, `color` (`#RRGGBB`) e `description` (até 200), os três opcionais. |
+| `GET /categories/:categoryId` | Detalhes. |
+| `PATCH /categories/:categoryId` | Altera qualquer um dos campos. |
+| `DELETE /categories/:categoryId` | Exclui, se nenhuma peça de nenhuma loja do usuário usar a categoria. |
+
+- O nome é único por usuário, sem diferenciar maiúsculas, acentos e espaços ("Calcas" = "Calças"). A regra também existe no banco (`owner_id + normalized_name`).
+- O estoque mínimo por categoria é configurado por loja na #23 (`category_stock_minimums`), não na categoria.
+
+**Marcas** são as predefinidas do sistema (somente leitura) mais as personalizadas de cada usuário, visíveis só para quem as criou.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /brands` | Lista marcas do sistema e do usuário. Filtros opcionais `?search=` (sem acentos/maiúsculas) e `?tier=`. |
+| `POST /brands` | Cria marca personalizada com `name` (até 50), `country`, `minValueCents`, `maxValueCents` e `tier` opcional. |
+| `GET /brands/:brandId` | Detalhes. |
+| `PATCH /brands/:brandId` | Altera uma marca personalizada. Marcas do sistema respondem `403`. |
+| `DELETE /brands/:brandId` | Exclui marca personalizada sem peças. |
+
+- `brand` traz `tier`, `points` (pontos da classificação: luxo 40, premium 30, intermediária 20, popular 10, desconhecida/outra 5) e `isSystem`.
+- Sem `tier`, a marca nova começa como `other` (Desconhecida / Outra).
+- A faixa de valorização (`minValueCents`/`maxValueCents`) é em centavos, com mínimo ≤ máximo.
+- O nome não pode repetir o de uma marca do sistema nem de outra marca do próprio usuário.
+- Reclassificar uma marca não recalcula o preço sugerido das peças já cadastradas; isso fica para a precificação (#21).
+
+**Marcas predefinidas:** ficam em `src/data/system-brands.ts` (a mesma lista do app) e entram no banco com `npm run db:seed`, que pode ser repetido sem duplicar nada. Rode depois de `npm run db:deploy` em todo banco novo.
+
+Para os próximos módulos: `categoriesService.getOwnedCategory()` e `brandsService.getUsableBrand()` validam se a categoria/marca pode ser usada pelo usuário.
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
@@ -169,6 +208,5 @@ TEST_DATABASE_URL="<url do banco local>" npm test
 
 ## Pendências para as próximas issues
 
-- Popular as marcas predefinidas (#19).
 - Enviar fotos de perfil, logo e peças para o Supabase Storage (integração, #25).
 - Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).
