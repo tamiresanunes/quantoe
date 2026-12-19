@@ -1,0 +1,225 @@
+// Schema inicial do QuantoÉ.
+// - Valores monetários em centavos inteiros (Int) para evitar erros de ponto flutuante.
+// - Valores dos enums em minúsculas, iguais aos usados pelo app (frontend/src/types/models.ts).
+// - Regras de negócio (unicidade normalizada, proteção de exclusão, permissões) são
+//   aplicadas nos serviços de cada módulo, nas issues #17–#24.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum BrandTier {
+  luxury
+  premium
+  intermediate
+  popular
+  other // Desconhecida / Outra
+}
+
+enum PieceCondition {
+  new_with_tag
+  excellent
+  very_good
+  good
+  fair
+}
+
+enum PieceStyle {
+  vintage
+  old_money
+  y2k
+  retro
+  streetwear
+  cottagecore
+  boho
+  classic
+  minimalist
+  sporty
+  social
+  casual
+}
+
+enum PieceStatus {
+  available
+  reserved
+  clearance
+  sold
+}
+
+enum StockMovementDirection {
+  in
+  out
+}
+
+enum StockMovementReason {
+  purchase
+  return
+  sale
+  exchange
+  damage
+  adjustment
+}
+
+/// Perfil do usuário. O id é o mesmo do usuário no Supabase Auth; senhas ficam só no Supabase.
+model User {
+  id        String   @id @db.Uuid
+  name      String
+  email     String   @unique
+  photoUrl  String?  @map("photo_url")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  stores     Store[]
+  categories Category[]
+  brands     Brand[]
+
+  @@map("users")
+}
+
+model Store {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  name      String
+  logoUrl   String?  @map("logo_url")
+  city      String
+  state     String   @db.Char(2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  owner            User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  pieces           Piece[]
+  preference       StorePreference?
+  categoryMinimums CategoryStockMinimum[]
+
+  @@index([ownerId])
+  @@map("stores")
+}
+
+/// Preferências de alerta por loja. Sem registro, os serviços aplicam os valores padrão.
+model StorePreference {
+  storeId        String   @id @map("store_id") @db.Uuid
+  staleAfterDays Int      @map("stale_after_days")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@map("store_preferences")
+}
+
+/// Quantidade mínima de peças por categoria em uma loja (alerta de baixo estoque).
+model CategoryStockMinimum {
+  storeId         String   @map("store_id") @db.Uuid
+  categoryId      String   @map("category_id") @db.Uuid
+  minimumQuantity Int      @map("minimum_quantity")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  store    Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, categoryId])
+  @@map("category_stock_minimums")
+}
+
+/// Categorias são do usuário e podem ser usadas em todas as suas lojas.
+model Category {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerId        String   @map("owner_id") @db.Uuid
+  name           String
+  /// Nome em minúsculas, sem acentos e espaços extras, para garantir unicidade.
+  normalizedName String   @map("normalized_name")
+  icon           String?
+  color          String?
+  description    String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  owner    User                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  pieces   Piece[]
+  minimums CategoryStockMinimum[]
+
+  @@unique([ownerId, normalizedName])
+  @@map("categories")
+}
+
+/// Marcas do sistema (ownerId nulo) e marcas personalizadas de cada usuário.
+model Brand {
+  id             String    @id @default(uuid()) @db.Uuid
+  ownerId        String?   @map("owner_id") @db.Uuid
+  name           String
+  normalizedName String    @map("normalized_name")
+  tier           BrandTier @default(other)
+  country        String?
+  minValueCents  Int?      @map("min_value_cents")
+  maxValueCents  Int?      @map("max_value_cents")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  owner  User?   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  pieces Piece[]
+
+  @@unique([ownerId, normalizedName])
+  @@index([normalizedName])
+  @@map("brands")
+}
+
+model Piece {
+  id                    String         @id @default(uuid()) @db.Uuid
+  storeId               String         @map("store_id") @db.Uuid
+  categoryId            String         @map("category_id") @db.Uuid
+  brandId               String         @map("brand_id") @db.Uuid
+  /// Código sequencial exibido no app, único por loja.
+  code                  String
+  name                  String
+  size                  String?
+  photoUrl              String?        @map("photo_url")
+  condition             PieceCondition
+  style                 PieceStyle
+  acquisitionPriceCents Int            @map("acquisition_price_cents")
+  acquisitionPlace      String?        @map("acquisition_place")
+  /// Data civil (sem horário/fuso).
+  acquisitionDate       DateTime       @map("acquisition_date") @db.Date
+  collection            String?
+  notes                 String?
+  quantity              Int            @default(1)
+  status                PieceStatus    @default(available)
+  /// Calculado pelo motor de precificação; não é sobrescrito pelo preço manual.
+  suggestedPriceCents   Int?           @map("suggested_price_cents")
+  /// Preço final escolhido pelo usuário.
+  finalPriceCents       Int?           @map("final_price_cents")
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+
+  store     Store           @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  category  Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand     Brand           @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([storeId, code])
+  @@index([storeId, status])
+  @@index([storeId, categoryId])
+  @@index([storeId, brandId])
+  @@map("pieces")
+}
+
+model StockMovement {
+  id           String                 @id @default(uuid()) @db.Uuid
+  pieceId      String                 @map("piece_id") @db.Uuid
+  direction    StockMovementDirection
+  quantity     Int
+  reason       StockMovementReason
+  note         String?
+  balanceAfter Int                    @map("balance_after")
+  createdAt    DateTime               @default(now()) @map("created_at")
+
+  piece Piece @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+
+  @@index([pieceId, createdAt])
+  @@map("stock_movements")
+}
