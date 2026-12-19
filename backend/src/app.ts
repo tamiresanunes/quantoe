@@ -21,6 +21,18 @@ import {
 } from './modules/stores/stores.repository.js';
 import { storesRoutes } from './modules/stores/stores.routes.js';
 import { createStoresService } from './modules/stores/stores.service.js';
+import {
+  createPrismaBrandsRepository,
+  type BrandsRepository,
+} from './modules/brands/brands.repository.js';
+import { brandsRoutes } from './modules/brands/brands.routes.js';
+import { createBrandsService } from './modules/brands/brands.service.js';
+import {
+  createPrismaCategoriesRepository,
+  type CategoriesRepository,
+} from './modules/categories/categories.repository.js';
+import { categoriesRoutes } from './modules/categories/categories.routes.js';
+import { createCategoriesService } from './modules/categories/categories.service.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -40,6 +52,8 @@ export type BuildAppOptions = {
   repositories?: {
     users?: UsersRepository;
     stores?: StoresRepository;
+    categories?: CategoriesRepository;
+    brands?: BrandsRepository;
   };
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
@@ -62,23 +76,32 @@ export async function buildApp(
     origin: options.corsOrigins?.length ? options.corsOrigins : false,
   });
 
+  const repositories = options.repositories ?? {};
   const users =
-    options.repositories?.users ?? createPrismaUsersRepository(options.prisma);
+    repositories.users ?? createPrismaUsersRepository(options.prisma);
+  const categoriesService = createCategoriesService(
+    repositories.categories ?? createPrismaCategoriesRepository(options.prisma),
+  );
+  const brandsService = createBrandsService(
+    repositories.brands ?? createPrismaBrandsRepository(options.prisma),
+  );
   const authService = createAuthService({
     provider: options.auth.provider,
     users,
     logger: app.log,
+    onProfileCreated: (userId) => categoriesService.createDefaults(userId),
   });
 
   const storesService = createStoresService(
-    options.repositories?.stores ??
-      createPrismaStoresRepository(options.prisma),
+    repositories.stores ?? createPrismaStoresRepository(options.prisma),
   );
 
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));
   await app.register(usersRoutes(authService));
   await app.register(storesRoutes(storesService, authService));
+  await app.register(categoriesRoutes(categoriesService, authService));
+  await app.register(brandsRoutes(brandsService, authService));
 
   return app;
 }
