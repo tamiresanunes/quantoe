@@ -20,6 +20,21 @@ const envSchema = z.object({
         .filter(Boolean),
     ),
   DATABASE_URL: z.url({ message: 'DATABASE_URL deve ser uma URL válida' }),
+
+  SUPABASE_URL: z.url({ message: 'SUPABASE_URL deve ser uma URL válida' }),
+  SUPABASE_ANON_KEY: z.string().min(1, 'Informe SUPABASE_ANON_KEY'),
+  SUPABASE_SERVICE_ROLE_KEY: z
+    .string()
+    .min(1, 'Informe SUPABASE_SERVICE_ROLE_KEY'),
+  /** Só para projetos que ainda assinam tokens com o "Legacy JWT secret" (HS256). */
+  SUPABASE_JWT_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => value || undefined),
+  PASSWORD_RESET_REDIRECT_URL: z
+    .union([z.url(), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
 });
 
 export type Env = z.infer<typeof envSchema>;

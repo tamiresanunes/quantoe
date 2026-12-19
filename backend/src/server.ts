@@ -1,12 +1,26 @@
 import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createPrismaClient } from './lib/prisma.js';
+import { createSupabaseAuthProvider } from './modules/auth/supabase-auth-provider.js';
+import { createTokenVerifier } from './modules/auth/token-verifier.js';
 
 const env = loadEnv();
 const prisma = createPrismaClient(env.DATABASE_URL);
 
 const app = await buildApp({
   prisma,
+  auth: {
+    provider: createSupabaseAuthProvider({
+      url: env.SUPABASE_URL,
+      anonKey: env.SUPABASE_ANON_KEY,
+      serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+      passwordResetRedirectUrl: env.PASSWORD_RESET_REDIRECT_URL,
+    }),
+    verifier: createTokenVerifier({
+      issuer: `${env.SUPABASE_URL.replace(/\/$/, '')}/auth/v1`,
+      jwtSecret: env.SUPABASE_JWT_SECRET,
+    }),
+  },
   corsOrigins: env.CORS_ORIGINS,
   logger:
     env.NODE_ENV === 'development'

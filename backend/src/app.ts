@@ -5,7 +5,17 @@ import Fastify, {
 } from 'fastify';
 
 import type { PrismaClient } from './lib/prisma.js';
+import type { AuthProvider } from './modules/auth/auth-provider.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { createAuthService } from './modules/auth/auth.service.js';
+import type { TokenVerifier } from './modules/auth/token-verifier.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import {
+  createPrismaUsersRepository,
+  type UsersRepository,
+} from './modules/users/users.repository.js';
+import { usersRoutes } from './modules/users/users.routes.js';
+import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
 declare module 'fastify' {
@@ -16,13 +26,21 @@ declare module 'fastify' {
 
 export type BuildAppOptions = {
   prisma: PrismaClient;
+  auth: {
+    provider: AuthProvider;
+    verifier: TokenVerifier;
+  };
+  /** Substitui repositórios (usado nos testes). Por padrão, usa o Prisma. */
+  repositories?: {
+    users?: UsersRepository;
+  };
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
 };
 
 /**
  * Monta a aplicação sem abrir porta, para ser usada pelo servidor e pelos testes.
- * O PrismaClient é injetado, o que permite trocar o banco nos testes.
+ * Dependências externas (banco, provedor de autenticação) são injetadas.
  */
 export async function buildApp(
   options: BuildAppOptions,
@@ -31,12 +49,23 @@ export async function buildApp(
 
   app.decorate('prisma', options.prisma);
   registerErrorHandler(app);
+  registerAuthentication(app, options.auth.verifier);
 
   await app.register(cors, {
     origin: options.corsOrigins?.length ? options.corsOrigins : false,
   });
 
+  const users =
+    options.repositories?.users ?? createPrismaUsersRepository(options.prisma);
+  const authService = createAuthService({
+    provider: options.auth.provider,
+    users,
+    logger: app.log,
+  });
+
   await app.register(healthRoutes);
+  await app.register(authRoutes(authService));
+  await app.register(usersRoutes(authService));
 
   return app;
 }
