@@ -116,6 +116,28 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 2. Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**. Desligado, o cadastro já devolve a sessão (é o que o app espera hoje). Ligado, o usuário precisa confirmar o e-mail antes do primeiro login.
 3. Opcional: usar o mesmo projeto como banco. Em *Connect*, copie a conexão do pooler (porta 6543, com `?pgbouncer=true`) para `DATABASE_URL` e a conexão direta (porta 5432) para `DIRECT_URL`, e rode `npm run db:deploy`.
 
+## Lojas (RF03)
+
+Todas as rotas exigem `Authorization: Bearer <accessToken>`. O proprietário é sempre o usuário do token.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /stores` | Lista as lojas do usuário, na ordem de criação. |
+| `POST /stores` | Cria uma loja com `name`, `state`, `city` e `logoUrl` opcional. `201 { store }`. |
+| `GET /stores/:storeId` | Detalhes de uma loja. |
+| `PATCH /stores/:storeId` | Altera `name`, `logoUrl`, ou `state` e `city` juntos. |
+| `DELETE /stores/:storeId` | Exclui a loja, com suas peças e preferências. `204`. |
+
+`store` tem `id`, `ownerId`, `name`, `logoUrl`, `city`, `state`, `pieceCount` (peças não vendidas) e `createdAt`.
+
+**Regras:**
+
+- Nome obrigatório, até 80 caracteres.
+- `state` é uma UF válida e `city` precisa ser um município dessa UF, pela mesma lista do IBGE usada no app (`src/data/municipalities.json`). A cidade é aceita sem acento ou com outra caixa e gravada com o nome oficial.
+- Loja de outra pessoa, ou id inexistente, responde `404 Loja não encontrada.`, sem revelar se a loja existe.
+- A loja ativa é escolha do app; a API não guarda essa informação.
+- Outros módulos que recebem `storeId` (peças, preferências, alertas) devem validar a propriedade com `storesService.getOwnedStore(ownerId, storeId)`.
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
