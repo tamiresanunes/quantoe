@@ -13,6 +13,17 @@ import type {
   AuthSession,
 } from '../../src/modules/auth/auth-provider.js';
 import { createTokenVerifier } from '../../src/modules/auth/token-verifier.js';
+import { SYSTEM_BRANDS } from '../../src/data/system-brands.js';
+import { normalizeName } from '../../src/lib/text.js';
+import type { BrandTier } from '../../src/modules/brands/brand-tiers.js';
+import type {
+  BrandRecord,
+  BrandsRepository,
+} from '../../src/modules/brands/brands.repository.js';
+import type {
+  CategoriesRepository,
+  CategoryRecord,
+} from '../../src/modules/categories/categories.repository.js';
 import type {
   StoreRecord,
   StoresRepository,
@@ -222,6 +233,154 @@ export function createInMemoryStoresRepository(): StoresRepository & {
   };
 }
 
+/** Repositório de categorias em memória. `pieceCounts` simula peças vinculadas. */
+export function createInMemoryCategoriesRepository(): CategoriesRepository & {
+  rows: Map<string, CategoryRecord>;
+  pieceCounts: Map<string, number>;
+} {
+  const rows = new Map<string, CategoryRecord>();
+  const pieceCounts = new Map<string, number>();
+  let clock = Date.UTC(2026, 0, 1);
+
+  const assertUnique = (
+    ownerId: string,
+    normalizedName: string,
+    id?: string,
+  ) => {
+    const clash = [...rows.values()].find(
+      (row) =>
+        row.ownerId === ownerId &&
+        row.normalizedName === normalizedName &&
+        row.id !== id,
+    );
+    if (clash) throw Object.assign(new Error('unique'), { code: 'P2002' });
+  };
+
+  const repo: CategoriesRepository = {
+    async listByOwner(ownerId) {
+      return [...rows.values()]
+        .filter((row) => row.ownerId === ownerId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    },
+    async findById(id) {
+      return rows.get(id) ?? null;
+    },
+    async findByNormalizedName(ownerId, normalizedName) {
+      return (
+        [...rows.values()].find(
+          (row) =>
+            row.ownerId === ownerId && row.normalizedName === normalizedName,
+        ) ?? null
+      );
+    },
+    async create(data) {
+      assertUnique(data.ownerId, data.normalizedName);
+      const row = {
+        ...data,
+        id: randomUUID(),
+        createdAt: new Date((clock += 1000)),
+      };
+      rows.set(row.id, row);
+      return { ...row };
+    },
+    async createMany(data) {
+      for (const item of data) {
+        if (
+          !(await repo.findByNormalizedName(item.ownerId, item.normalizedName))
+        ) {
+          await repo.create(item);
+        }
+      }
+    },
+    async update(id, data) {
+      const current = rows.get(id);
+      if (!current) throw new Error(`Categoria ${id} não existe`);
+      const next = { ...current, ...data };
+      assertUnique(next.ownerId, next.normalizedName, id);
+      rows.set(id, next);
+      return { ...next };
+    },
+    async delete(id) {
+      rows.delete(id);
+    },
+    async countPieces(categoryId) {
+      return pieceCounts.get(categoryId) ?? 0;
+    },
+  };
+
+  return Object.assign(repo, { rows, pieceCounts });
+}
+
+/** Repositório de marcas em memória, já com as marcas do sistema. */
+export function createInMemoryBrandsRepository(): BrandsRepository & {
+  rows: Map<string, BrandRecord>;
+  pieceCounts: Map<string, number>;
+} {
+  const rows = new Map<string, BrandRecord>();
+  const pieceCounts = new Map<string, number>();
+
+  for (const [tier, names] of Object.entries(SYSTEM_BRANDS) as [
+    BrandTier,
+    readonly string[],
+  ][]) {
+    for (const name of names) {
+      const id = randomUUID();
+      rows.set(id, {
+        id,
+        ownerId: null,
+        name,
+        normalizedName: normalizeName(name),
+        tier,
+        country: null,
+        minValueCents: null,
+        maxValueCents: null,
+      });
+    }
+  }
+
+  const visible = (ownerId: string) =>
+    [...rows.values()].filter(
+      (row) => row.ownerId === null || row.ownerId === ownerId,
+    );
+
+  return {
+    rows,
+    pieceCounts,
+    async listVisible(ownerId) {
+      return visible(ownerId).sort((a, b) =>
+        a.normalizedName.localeCompare(b.normalizedName),
+      );
+    },
+    async findById(id) {
+      return rows.get(id) ?? null;
+    },
+    async findVisibleByNormalizedName(ownerId, normalizedName) {
+      return (
+        visible(ownerId).find((row) => row.normalizedName === normalizedName) ??
+        null
+      );
+    },
+    async create(data) {
+      const row = { ...data, id: randomUUID() };
+      rows.set(row.id, row);
+      return { ...row };
+    },
+    async update(id, data) {
+      const current = rows.get(id);
+      if (!current) throw new Error(`Marca ${id} não existe`);
+      const next = { ...current, ...data };
+      rows.set(id, next);
+      return { ...next };
+    },
+    async delete(id) {
+      rows.delete(id);
+    },
+    async countPieces(brandId) {
+      return pieceCounts.get(brandId) ?? 0;
+    },
+  };
+}
+
 /** Cadastra um usuário pela API e devolve o perfil e o cabeçalho de autorização. */
 export async function registerUser(
   app: FastifyInstance,
@@ -247,6 +406,8 @@ export type TestContext = {
   auth: ReturnType<typeof createFakeAuthProvider>;
   users: ReturnType<typeof createInMemoryUsersRepository>;
   stores: ReturnType<typeof createInMemoryStoresRepository>;
+  categories: ReturnType<typeof createInMemoryCategoriesRepository>;
+  brands: ReturnType<typeof createInMemoryBrandsRepository>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
@@ -256,6 +417,8 @@ export async function buildTestApp(
   const auth = createFakeAuthProvider();
   const users = createInMemoryUsersRepository();
   const stores = createInMemoryStoresRepository();
+  const categories = createInMemoryCategoriesRepository();
+  const brands = createInMemoryBrandsRepository();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -265,7 +428,7 @@ export async function buildTestApp(
         jwtSecret: TEST_JWT_SECRET,
       }),
     },
-    repositories: { users, stores },
+    repositories: { users, stores, categories, brands },
   });
-  return { app, auth, users, stores };
+  return { app, auth, users, stores, categories, brands };
 }

@@ -1,5 +1,6 @@
 import { ConflictError } from '../../lib/errors.js';
 import type { PrismaClient } from '../../lib/prisma.js';
+import { isUniqueViolation } from '../../lib/text.js';
 
 export type UserProfile = {
   id: string;
@@ -27,15 +28,6 @@ const profileSelect = {
   email: true,
   photoUrl: true,
 } as const;
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code: unknown }).code === 'P2002'
-  );
-}
 
 export function createPrismaUsersRepository(
   prisma: PrismaClient,
