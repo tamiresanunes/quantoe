@@ -1,4 +1,5 @@
 import { NotFoundError } from '../../lib/errors.js';
+import { UUID_PATTERN } from '../../lib/text.js';
 import type { CreateStoreBody, UpdateStoreBody } from './stores.schemas.js';
 import type { StoreRecord, StoresRepository } from './stores.repository.js';
 
@@ -25,9 +26,6 @@ function toDto(store: StoreRecord): StoreDto {
     createdAt: store.createdAt.toISOString(),
   };
 }
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createStoresService(stores: StoresRepository) {
   /**

@@ -23,13 +23,24 @@ export type AuthServiceDeps = {
   provider: AuthProvider;
   users: UsersRepository;
   logger: FastifyBaseLogger;
+  /** Chamado depois que um perfil novo é salvo (ex.: criar as categorias padrão). */
+  onProfileCreated?: (userId: string) => Promise<void>;
 };
 
 export function createAuthService({
   provider,
   users,
   logger,
+  onProfileCreated,
 }: AuthServiceDeps) {
+  /** Uma falha aqui não desfaz o cadastro: o perfil já existe e pode ser usado. */
+  async function afterProfileCreated(userId: string): Promise<void> {
+    if (!onProfileCreated) return;
+    await onProfileCreated(userId).catch((error: unknown) => {
+      logger.error({ err: error, userId }, 'Falha ao preparar o novo perfil');
+    });
+  }
+
   /**
    * Garante que o usuário autenticado tenha perfil no banco. Cobre contas criadas
    * fora da API (ex.: painel do Supabase) ou um cadastro interrompido.
@@ -38,12 +49,14 @@ export function createAuthService({
     const existing = await users.findById(identity.id);
     if (existing) return existing;
 
-    return users.create({
+    const profile = await users.create({
       id: identity.id,
       email: identity.email,
       name: identity.name ?? identity.email.split('@')[0] ?? identity.email,
       photoUrl: null,
     });
+    await afterProfileCreated(profile.id);
+    return profile;
   }
 
   return {
@@ -67,6 +80,7 @@ export function createAuthService({
           email: identity.email,
           photoUrl: input.photoUrl ?? null,
         });
+        await afterProfileCreated(user.id);
         return { user, session };
       } catch (error) {
         // Desfaz a conta no provedor para o e-mail não ficar "preso" sem perfil.
