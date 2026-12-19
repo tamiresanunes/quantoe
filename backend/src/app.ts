@@ -15,6 +15,12 @@ import {
   type UsersRepository,
 } from './modules/users/users.repository.js';
 import { usersRoutes } from './modules/users/users.routes.js';
+import {
+  createPrismaStoresRepository,
+  type StoresRepository,
+} from './modules/stores/stores.repository.js';
+import { storesRoutes } from './modules/stores/stores.routes.js';
+import { createStoresService } from './modules/stores/stores.service.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -33,6 +39,7 @@ export type BuildAppOptions = {
   /** Substitui repositórios (usado nos testes). Por padrão, usa o Prisma. */
   repositories?: {
     users?: UsersRepository;
+    stores?: StoresRepository;
   };
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
@@ -63,9 +70,15 @@ export async function buildApp(
     logger: app.log,
   });
 
+  const storesService = createStoresService(
+    options.repositories?.stores ??
+      createPrismaStoresRepository(options.prisma),
+  );
+
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));
   await app.register(usersRoutes(authService));
+  await app.register(storesRoutes(storesService, authService));
 
   return app;
 }

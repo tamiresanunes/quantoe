@@ -14,6 +14,10 @@ import type {
 } from '../../src/modules/auth/auth-provider.js';
 import { createTokenVerifier } from '../../src/modules/auth/token-verifier.js';
 import type {
+  StoreRecord,
+  StoresRepository,
+} from '../../src/modules/stores/stores.repository.js';
+import type {
   UserProfile,
   UsersRepository,
 } from '../../src/modules/users/users.repository.js';
@@ -167,10 +171,82 @@ export function fakePrisma(
   return { $queryRaw: vi.fn(queryRaw) } as unknown as PrismaClient;
 }
 
+/** Repositório de lojas em memória. `pieceCounts` simula as peças não vendidas. */
+export function createInMemoryStoresRepository(): StoresRepository & {
+  rows: Map<string, Omit<StoreRecord, 'pieceCount'>>;
+  pieceCounts: Map<string, number>;
+} {
+  const rows = new Map<string, Omit<StoreRecord, 'pieceCount'>>();
+  const pieceCounts = new Map<string, number>();
+  let clock = Date.UTC(2026, 0, 1);
+
+  const withCount = (row: Omit<StoreRecord, 'pieceCount'>): StoreRecord => ({
+    ...row,
+    pieceCount: pieceCounts.get(row.id) ?? 0,
+  });
+
+  return {
+    rows,
+    pieceCounts,
+    async listByOwner(ownerId) {
+      return [...rows.values()]
+        .filter((row) => row.ownerId === ownerId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map(withCount);
+    },
+    async findById(id) {
+      const row = rows.get(id);
+      return row ? withCount(row) : null;
+    },
+    async create(data) {
+      const now = new Date((clock += 1000));
+      const row = { ...data, id: randomUUID(), createdAt: now, updatedAt: now };
+      rows.set(row.id, row);
+      return withCount(row);
+    },
+    async update(id, data) {
+      const current = rows.get(id);
+      if (!current) throw new Error(`Loja ${id} não existe`);
+      const next = {
+        ...current,
+        ...data,
+        updatedAt: new Date((clock += 1000)),
+      };
+      rows.set(id, next);
+      return withCount(next);
+    },
+    async delete(id) {
+      rows.delete(id);
+      pieceCounts.delete(id);
+    },
+  };
+}
+
+/** Cadastra um usuário pela API e devolve o perfil e o cabeçalho de autorização. */
+export async function registerUser(
+  app: FastifyInstance,
+  data: { name: string; email: string; password?: string },
+): Promise<{ user: UserProfile; headers: { authorization: string } }> {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/auth/register',
+    payload: { password: 'senha-forte-123', ...data },
+  });
+  if (response.statusCode !== 201) {
+    throw new Error(`Cadastro falhou: ${response.body}`);
+  }
+  const body = response.json();
+  return {
+    user: body.user,
+    headers: { authorization: `Bearer ${body.session.accessToken}` },
+  };
+}
+
 export type TestContext = {
   app: FastifyInstance;
   auth: ReturnType<typeof createFakeAuthProvider>;
   users: ReturnType<typeof createInMemoryUsersRepository>;
+  stores: ReturnType<typeof createInMemoryStoresRepository>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
@@ -179,6 +255,7 @@ export async function buildTestApp(
 ): Promise<TestContext> {
   const auth = createFakeAuthProvider();
   const users = createInMemoryUsersRepository();
+  const stores = createInMemoryStoresRepository();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -188,7 +265,7 @@ export async function buildTestApp(
         jwtSecret: TEST_JWT_SECRET,
       }),
     },
-    repositories: { users },
+    repositories: { users, stores },
   });
-  return { app, auth, users };
+  return { app, auth, users, stores };
 }
