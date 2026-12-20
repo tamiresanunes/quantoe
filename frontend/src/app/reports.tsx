@@ -1,6 +1,5 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,16 +8,13 @@ import { AppBottomNav } from '@/components/app-bottom-nav';
 import { AppFeedback } from '@/components/app-feedback';
 import { EmptyState } from '@/components/empty-state';
 import { LoadingState } from '@/components/loading-state';
-import { useAuth } from '@/features/auth/auth-context';
-import { calculateInventoryIndicators } from '@/features/inventory/inventory-indicators';
 import { useStores } from '@/features/stores/store-context';
+import { useStoreInsights } from '@/features/stores/use-store-insights';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
-import type { Category } from '@/types/models';
-import { categoryService } from '@/services';
 
 const currency = (value: number) =>
   value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -56,48 +52,21 @@ function MetricCard({
 }
 
 export default function ReportsScreen() {
-  const { user } = useAuth();
-  const {
-    activeStore,
-    activePieces,
-    loading: storeLoading,
-    error: storeError,
-  } = useStores();
+  const { activeStore, loading: storeLoading, error: storeError } = useStores();
   const { contentWidth, heroHeight } = useResponsiveLayout();
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [loadedOwnerId, setLoadedOwnerId] = useState('');
-  const [categoriesError, setCategoriesError] = useState<string | null>(null);
-  const ownerId = user?.id;
-
-  useEffect(() => {
-    if (!ownerId) return;
-    let active = true;
-    categoryService
-      .list(ownerId)
-      .then((items) => {
-        if (!active) return;
-        setCategories(items);
-        setCategoriesError(null);
-      })
-      .catch((cause: unknown) => {
-        if (active)
-          setCategoriesError(
-            cause instanceof Error
-              ? cause.message
-              : 'Não foi possível carregar as categorias.',
-          );
-      })
-      .finally(() => {
-        if (active) setLoadedOwnerId(ownerId);
-      });
-    return () => {
-      active = false;
-    };
-  }, [ownerId]);
-
-  const indicators = calculateInventoryIndicators(activePieces, categories);
+  const insights = useStoreInsights({ indicators: true });
+  const categoriesError = insights.error;
+  const indicators = insights.indicators ?? {
+    totalPieces: 0,
+    listingCount: 0,
+    invested: 0,
+    potentialSale: 0,
+    potentialProfit: 0,
+    pricedPieces: 0,
+    byCategory: [],
+  };
   const maxCategoryQuantity = indicators.byCategory[0]?.quantity ?? 1;
-  const loading = storeLoading || (!!ownerId && loadedOwnerId !== ownerId);
+  const loading = storeLoading || insights.loading;
 
   return (
     <SafeAreaView style={s.screen}>

@@ -18,16 +18,12 @@ import { useAuth } from '@/features/auth/auth-context';
 import type { Brand } from '@/features/brands/brand-types';
 import { InventoryPieceCard } from '@/features/inventory/inventory-piece-card';
 import { conditions } from '@/features/inventory/piece-attributes';
-import { stockAlertForPiece } from '@/features/inventory/stock-alerts';
 import {
   InventoryEmptyState,
   InventoryLoadingState,
 } from '@/features/inventory/inventory-states';
 import { useStores } from '@/features/stores/store-context';
-import {
-  defaultStockPreferences,
-  type StockPreferences,
-} from '@/features/stores/stock-preferences';
+import { useStoreInsights } from '@/features/stores/use-store-insights';
 import { brandService, categoryService, storeService } from '@/services';
 import type { PieceSearch } from '@/services/contracts/store-service';
 import { cardSurface } from '@/theme/card';
@@ -100,9 +96,6 @@ function InventoryContent({
   const [notice, setNotice] = useState(created === '1' || priced === '1');
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
-  const [preferences, setPreferences] = useState<StockPreferences>(
-    defaultStockPreferences,
-  );
   const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery ?? '');
@@ -137,20 +130,17 @@ function InventoryContent({
 
   const ownerId = user?.id;
   const storeId = activeStore?.id;
-  const optionsLoading = !!storeId && loadedStoreId !== storeId;
+  const insights = useStoreInsights({ alerts: true });
+  const optionsLoading =
+    (!!storeId && loadedStoreId !== storeId) || insights.loading;
   useEffect(() => {
     if (!ownerId || !storeId) return;
     let active = true;
-    Promise.all([
-      categoryService.list(ownerId),
-      brandService.list(ownerId),
-      storeService.getStockPreferences(ownerId, storeId),
-    ])
-      .then(([nextCategories, nextBrands, nextPreferences]) => {
+    Promise.all([categoryService.list(ownerId), brandService.list(ownerId)])
+      .then(([nextCategories, nextBrands]) => {
         if (!active) return;
         setCategories(nextCategories);
         setBrands(nextBrands);
-        setPreferences(nextPreferences);
         setOptionsError(null);
       })
       .catch((cause) => {
@@ -178,7 +168,7 @@ function InventoryContent({
     brands.find((brand) => brand.id === piece.brandId)?.name ??
     'Marca pendente';
   const alertFor = (piece: StorePiece) =>
-    stockAlertForPiece(piece, categories, preferences);
+    insights.alerts?.pieceStock[piece.id]?.alert ?? null;
   const availableCategories = categories.filter((category) =>
     activePieces.some((piece) => piece.categoryId === category.id),
   );
@@ -686,6 +676,13 @@ function InventoryContent({
               variant="error"
               title={optionsError}
               onDismiss={() => setOptionsError(null)}
+            />
+          ) : null}
+          {insights.error ? (
+            <AppFeedback
+              compact
+              variant="error"
+              title={`Alertas indisponíveis: ${insights.error}`}
             />
           ) : null}
           {loading || optionsLoading ? (

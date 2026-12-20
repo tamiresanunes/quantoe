@@ -1,33 +1,20 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppFeedback } from '@/components/app-feedback';
 import { EmptyState } from '@/components/empty-state';
 import { LoadingState } from '@/components/loading-state';
-import { useAuth } from '@/features/auth/auth-context';
-import { inventoryAlerts } from '@/features/inventory/inventory-alerts';
-import {
-  minimumStockForPiece,
-  stockAlertForPiece,
-} from '@/features/inventory/stock-alerts';
-import {
-  defaultStockPreferences,
-  type StockPreferences,
-} from '@/features/stores/stock-preferences';
 import { useStores } from '@/features/stores/store-context';
-import { categoryService, storeService } from '@/services';
+import { useStoreInsights } from '@/features/stores/use-store-insights';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
-import type { Category, StorePiece } from '@/types/models';
 
 export default function AlertsScreen() {
-  const { user } = useAuth();
   const {
     activeStore,
     activePieces,
@@ -35,63 +22,19 @@ export default function AlertsScreen() {
     error: storeError,
   } = useStores();
   const { contentWidth } = useResponsiveLayout();
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [preferences, setPreferences] = useState<StockPreferences>(
-    defaultStockPreferences,
-  );
-  const [loadedKey, setLoadedKey] = useState('');
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const ownerId = user?.id;
-  const storeId = activeStore?.id;
-  const key = ownerId && storeId ? `${ownerId}:${storeId}` : '';
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!ownerId || !storeId) return;
-      let active = true;
-      setLoadedKey('');
-      Promise.all([
-        categoryService.list(ownerId),
-        storeService.getStockPreferences(ownerId, storeId),
-      ])
-        .then(([nextCategories, nextPreferences]) => {
-          if (!active) return;
-          setCategories(nextCategories);
-          setPreferences(nextPreferences);
-          setLoadError(null);
-        })
-        .catch((cause: unknown) => {
-          if (active)
-            setLoadError(
-              cause instanceof Error
-                ? cause.message
-                : 'Não foi possível carregar os alertas.',
-            );
-        })
-        .finally(() => {
-          if (active) setLoadedKey(`${ownerId}:${storeId}`);
-        });
-      return () => {
-        active = false;
-      };
-    }, [ownerId, storeId]),
-  );
-
-  const { idlePieces, lowCategories } = inventoryAlerts(
-    activePieces,
-    categories,
-    preferences,
-  );
+  const insights = useStoreInsights({ alerts: true });
+  const loadError = insights.error;
+  const idlePieces = insights.alerts?.idlePieces ?? [];
+  const lowCategories = insights.alerts?.lowCategories ?? [];
+  const pieceStock = insights.alerts?.pieceStock ?? {};
   const stockPieces = activePieces
+    .filter((piece) => pieceStock[piece.id])
     .map((piece) => ({
       piece,
-      kind: stockAlertForPiece(piece, categories, preferences),
-    }))
-    .filter(
-      (item): item is { piece: StorePiece; kind: 'exhausted' | 'low' } =>
-        item.kind !== null,
-    );
-  const loading = storeLoading || (!!key && loadedKey !== key);
+      kind: pieceStock[piece.id].alert,
+      minimum: pieceStock[piece.id].minimum,
+    }));
+  const loading = storeLoading || insights.loading;
   const total = stockPieces.length + idlePieces.length + lowCategories.length;
 
   return (
@@ -202,7 +145,7 @@ export default function AlertsScreen() {
                   </Pressable>
                 </View>
                 {stockPieces.length ? (
-                  stockPieces.map(({ piece, kind }) => (
+                  stockPieces.map(({ piece, kind, minimum }) => (
                     <Pressable
                       key={piece.id}
                       accessibilityRole="button"
@@ -228,9 +171,7 @@ export default function AlertsScreen() {
                         </Text>
                       </View>
                       <Text style={s.cardMeta}>
-                        {piece.quantity ?? '—'} un · mínimo:{' '}
-                        {minimumStockForPiece(piece, categories, preferences)}{' '}
-                        un
+                        {piece.quantity ?? '—'} un · mínimo: {minimum} un
                       </Text>
                       <Text style={s.cardLink}>Ver peça ›</Text>
                     </Pressable>
@@ -243,7 +184,7 @@ export default function AlertsScreen() {
               <View style={s.section}>
                 <Text style={s.sectionTitle}>Peças paradas</Text>
                 <Text style={s.sectionSubtitle}>
-                  Limite configurado: {preferences.idleDays} dias desde a
+                  Limite configurado: {insights.alerts?.idleDays} dias desde a
                   aquisição
                 </Text>
                 {idlePieces.length ? (
