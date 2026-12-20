@@ -13,6 +13,7 @@ import type {
   CreateStoreInput,
   MovePieceInput,
   PricingPieceInput,
+  QuickPieceInput,
 } from '@/services/contracts/store-service';
 import type { Store, StorePiece } from '@/types/models';
 
@@ -36,7 +37,7 @@ type StoreContextValue = {
   removeStore(storeId: string): Promise<void>;
   activateStore(storeId: string): Promise<void>;
   createPiece(input: CreatePieceInput): Promise<StorePiece>;
-  createQuickPiece(name: string, input: PricingPieceInput): Promise<StorePiece>;
+  createQuickPiece(name: string, input: QuickPieceInput): Promise<StorePiece>;
   pricePiece(pieceId: string, input: PricingPieceInput): Promise<StorePiece>;
   updatePiece(pieceId: string, input: CreatePieceInput): Promise<StorePiece>;
   setPiecePrice(pieceId: string, salePrice: number): Promise<StorePiece>;
@@ -129,7 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await load(id);
     return created;
   }
-  async function createQuickPiece(name: string, input: PricingPieceInput) {
+  async function createQuickPiece(name: string, input: QuickPieceInput) {
     const id = ownerId();
     const storeId = stores.find((store) => store.isActive)?.id;
     if (!storeId) throw new Error('Selecione uma loja antes de precificar.');

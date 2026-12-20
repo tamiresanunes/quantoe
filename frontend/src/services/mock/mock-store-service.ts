@@ -20,7 +20,9 @@ import type {
   PricingPieceInput,
   StoreService,
 } from '@/services/contracts/store-service';
+import { calculatePricing } from '@/features/inventory/pricing';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
+import { mockBrandService } from '@/services/mock/mock-brand-service';
 import type { Store, StorePiece } from '@/types/models';
 
 const stores: Store[] = mockStores.map((store) => ({ ...store }));
@@ -237,7 +239,7 @@ export const mockStoreService: StoreService = {
     const piece: StorePiece = {
       id: `piece-${ownerId}-${sequence}`,
       storeId,
-      categoryId: '',
+      categoryId: input.categoryId,
       name: name.trim(),
       code: formatPieceCode(sequence),
       brandId: input.brandId,
@@ -255,6 +257,19 @@ export const mockStoreService: StoreService = {
       throw new Error('Não foi possível cadastrar a peça avulsa.');
     }
     return { ...piece };
+  },
+  async previewPricing(ownerId, input) {
+    await requireOwner(ownerId);
+    const brand = (await mockBrandService.list(ownerId)).find(
+      (item) => item.id === input.brandId,
+    );
+    if (!brand) throw new Error('Selecione uma marca.');
+    return calculatePricing(
+      input.acquisitionPrice,
+      brand.tier,
+      input.condition,
+      input.style,
+    );
   },
   async pricePiece(ownerId, storeId, pieceId, input) {
     await requireOwner(ownerId);

@@ -41,6 +41,24 @@ export interface PricingPieceInput {
   salePrice: number;
 }
 
+/** Peça avulsa criada na tela de precificar. */
+export interface QuickPieceInput extends PricingPieceInput {
+  categoryId: ID;
+}
+
+export type PricingPreviewInput = Omit<PricingPieceInput, 'salePrice'>;
+
+export interface PricingPreview {
+  brandPoints: number;
+  conditionPoints: number;
+  stylePoints: number;
+  score: number;
+  /** Valorização aplicada, em %. */
+  percent: number;
+  /** Em reais. */
+  suggestedPrice: number;
+}
+
 export type MovePieceInput =
   | {
       direction: 'in';
@@ -68,8 +86,12 @@ export interface StoreService {
     ownerId: ID,
     storeId: ID,
     name: string,
-    input: PricingPieceInput,
+    input: QuickPieceInput,
   ): Promise<StorePiece>;
+  previewPricing(
+    ownerId: ID,
+    input: PricingPreviewInput,
+  ): Promise<PricingPreview>;
   pricePiece(
     ownerId: ID,
     storeId: ID,
