@@ -5,8 +5,14 @@ import {
   ValidationError,
 } from '../../lib/errors.js';
 import { UUID_PATTERN } from '../../lib/text.js';
+import type { BrandRecord } from '../brands/brands.repository.js';
 import type { BrandsService } from '../brands/brands.service.js';
 import type { CategoriesService } from '../categories/categories.service.js';
+import {
+  calculatePricing,
+  finalAppreciationPercent,
+  type PricingResult,
+} from '../pricing/pricing.js';
 import type { StoresService } from '../stores/stores.service.js';
 import type { PieceStatus, StockMovementReason } from './piece-enums.js';
 import type {
@@ -17,6 +23,7 @@ import type {
 import type {
   CreatePieceBody,
   MovementBody,
+  PricingPreviewBody,
   UpdatePieceBody,
 } from './pieces.schemas.js';
 
@@ -34,6 +41,16 @@ export type StockMovementDto = Omit<StockMovementRecord, 'createdAt'> & {
 };
 
 export type PieceDetailDto = PieceDto & { movements: StockMovementDto[] };
+
+/** Cálculo da peça com o preço final escolhido pela usuária. */
+export type PiecePricingDto = PricingResult & {
+  acquisitionPriceCents: number;
+  finalPriceCents: number | null;
+  /** Lucro com o preço final (preço final − aquisição). */
+  finalProfitCents: number | null;
+  /** Valorização real do preço final; null quando o custo é zero. */
+  finalPercent: number | null;
+};
 
 const MAX_QUANTITY = 999_999;
 
@@ -96,12 +113,16 @@ export function createPiecesService({
     return piece;
   }
 
-  /** Categoria e marca precisam poder ser usadas pelo dono da loja. */
+  /**
+   * Categoria e marca precisam poder ser usadas pelo dono da loja.
+   * Devolve a marca, quando informada, para o cálculo do preço.
+   */
   async function assertReferences(
     ownerId: string,
     refs: { categoryId?: string; brandId?: string },
-  ): Promise<void> {
+  ): Promise<BrandRecord | undefined> {
     const details: { field: string; message: string }[] = [];
+    let brand: BrandRecord | undefined;
     if (refs.categoryId !== undefined) {
       await categories
         .getOwnedCategory(ownerId, refs.categoryId)
@@ -114,14 +135,48 @@ export function createPiecesService({
         });
     }
     if (refs.brandId !== undefined) {
-      await brands
+      brand = await brands
         .getUsableBrand(ownerId, refs.brandId)
         .catch((error: unknown) => {
           if (!(error instanceof NotFoundError)) throw error;
           details.push({ field: 'brandId', message: 'Marca não encontrada.' });
+          return undefined;
         });
     }
     if (details.length > 0) throw new ValidationError(details);
+    return brand;
+  }
+
+  /** Cálculo com os dados atuais da peça e a classificação atual da marca. */
+  async function pricingFor(
+    ownerId: string,
+    piece: PieceRecord,
+  ): Promise<PricingResult> {
+    const brand = await brands.getUsableBrand(ownerId, piece.brandId);
+    return calculatePricing({
+      acquisitionPriceCents: piece.acquisitionPriceCents,
+      brandTier: brand.tier,
+      condition: piece.condition,
+      style: piece.style,
+    });
+  }
+
+  function pricingDto(
+    piece: PieceRecord,
+    pricing: PricingResult,
+  ): PiecePricingDto {
+    const final = piece.finalPriceCents;
+    return {
+      ...pricing,
+      acquisitionPriceCents: piece.acquisitionPriceCents,
+      finalPriceCents: final,
+      finalProfitCents:
+        final === null ? null : final - piece.acquisitionPriceCents,
+      finalPercent:
+        final === null
+          ? null
+          : finalAppreciationPercent(piece.acquisitionPriceCents, final),
+    };
   }
 
   return {
@@ -148,7 +203,13 @@ export function createPiecesService({
       input: CreatePieceBody,
     ): Promise<PieceDto> {
       await stores.getOwnedStore(ownerId, storeId);
-      await assertReferences(ownerId, input);
+      const brand = (await assertReferences(ownerId, input)) as BrandRecord;
+      const { suggestedPriceCents } = calculatePricing({
+        acquisitionPriceCents: input.acquisitionPriceCents,
+        brandTier: brand.tier,
+        condition: input.condition,
+        style: input.style,
+      });
 
       const piece = await pieces.create(ownerId, {
         storeId,
@@ -166,6 +227,8 @@ export function createPiecesService({
         notes: input.notes ?? null,
         quantity: input.quantity,
         status: input.status,
+        suggestedPriceCents,
+        finalPriceCents: input.finalPriceCents ?? suggestedPriceCents,
       });
       return toDto(piece);
     },
@@ -176,8 +239,28 @@ export function createPiecesService({
       pieceId: string,
       input: UpdatePieceBody,
     ): Promise<PieceDto> {
-      await getOwnedPiece(ownerId, storeId, pieceId);
-      await assertReferences(ownerId, input);
+      const current = await getOwnedPiece(ownerId, storeId, pieceId);
+      const newBrand = await assertReferences(ownerId, input);
+
+      // A sugestão acompanha os critérios; o preço final é escolha da usuária
+      // e só muda pela rota de preço.
+      const criteriaChanged =
+        input.brandId !== undefined ||
+        input.condition !== undefined ||
+        input.style !== undefined ||
+        input.acquisitionPriceCents !== undefined;
+      const suggestion = criteriaChanged
+        ? calculatePricing({
+            acquisitionPriceCents:
+              input.acquisitionPriceCents ?? current.acquisitionPriceCents,
+            brandTier: (
+              newBrand ??
+              (await brands.getUsableBrand(ownerId, current.brandId))
+            ).tier,
+            condition: input.condition ?? current.condition,
+            style: input.style ?? current.style,
+          }).suggestedPriceCents
+        : undefined;
 
       const { acquisitionDate, ...rest } = input;
       const changes = Object.fromEntries(
@@ -185,6 +268,9 @@ export function createPiecesService({
       );
       const piece = await pieces.update(pieceId, {
         ...changes,
+        ...(suggestion !== undefined
+          ? { suggestedPriceCents: suggestion }
+          : {}),
         ...(acquisitionDate !== undefined
           ? { acquisitionDate: civilDateToDate(acquisitionDate) }
           : {}),
@@ -258,6 +344,66 @@ export function createPiecesService({
 
       const movements = await pieces.listMovements(piece.id);
       return { ...toDto(updated), movements: movements.map(movementToDto) };
+    },
+
+    /** Simula o preço antes do cadastro, com uma marca que a usuária pode usar. */
+    async preview(
+      ownerId: string,
+      input: PricingPreviewBody,
+    ): Promise<PricingResult> {
+      const brand = (await assertReferences(ownerId, {
+        brandId: input.brandId,
+      })) as BrandRecord;
+      return calculatePricing({
+        acquisitionPriceCents: input.acquisitionPriceCents,
+        brandTier: brand.tier,
+        condition: input.condition,
+        style: input.style,
+      });
+    },
+
+    async getPricing(
+      ownerId: string,
+      storeId: string,
+      pieceId: string,
+    ): Promise<PiecePricingDto> {
+      const piece = await getOwnedPiece(ownerId, storeId, pieceId);
+      return pricingDto(piece, await pricingFor(ownerId, piece));
+    },
+
+    /** Grava o preço final escolhido e atualiza a sugestão junto. */
+    async setFinalPrice(
+      ownerId: string,
+      storeId: string,
+      pieceId: string,
+      finalPriceCents: number,
+    ): Promise<PieceDto & { pricing: PiecePricingDto }> {
+      const current = await getOwnedPiece(ownerId, storeId, pieceId);
+      const pricing = await pricingFor(ownerId, current);
+      const piece = await pieces.update(pieceId, {
+        finalPriceCents,
+        suggestedPriceCents: pricing.suggestedPriceCents,
+      });
+      return { ...toDto(piece), pricing: pricingDto(piece, pricing) };
+    },
+
+    /**
+     * Recalcula a sugestão das peças não vendidas de uma marca depois que a
+     * classificação dela mudou. Os preços finais não são alterados.
+     */
+    async recalculateBrand(brand: BrandRecord): Promise<void> {
+      const affected = await pieces.listUnsoldByBrand(brand.id);
+      await pieces.setSuggestedPrices(
+        affected.map((piece) => ({
+          id: piece.id,
+          suggestedPriceCents: calculatePricing({
+            acquisitionPriceCents: piece.acquisitionPriceCents,
+            brandTier: brand.tier,
+            condition: piece.condition,
+            style: piece.style,
+          }).suggestedPriceCents,
+        })),
+      );
     },
 
     /** Exclui a peça e seu histórico de movimentações. */

@@ -200,15 +200,16 @@ Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outr
 | `brandId` | Marca do sistema ou personalizada do usuário. |
 | `condition` | `new_with_tag`, `excellent`, `very_good`, `good` ou `fair`. |
 | `style` | `vintage`, `old_money`, `y2k`, `retro`, `streetwear`, `cottagecore`, `boho`, `classic`, `minimalist`, `sporty`, `social` ou `casual`. |
-| `acquisitionPriceCents` | Inteiro em centavos, ≥ 0. |
+| `acquisitionPriceCents` | Inteiro em centavos, de 0 a 500.000.000 (R$ 5 milhões). |
 | `acquisitionDate` | `AAAA-MM-DD`, data válida e não futura (fuso de São Paulo). |
 | `quantity` | Opcional, padrão 1, de 1 a 999.999. |
 | `status` | Opcional, padrão `available`. |
 | `acquisitionPlace`, `size`, `collection`, `notes` | Opcionais (até 100, 20, 80 e 500 caracteres). Texto vazio vira `null`. |
 | `photoUrl` | Opcional, URL `http(s)`. |
+| `finalPriceCents` | Opcional, inteiro em centavos > 0. Sem ele, começa igual ao sugerido. |
 
 - Cada peça recebe um código sequencial por usuário (`QE-0001`, `QE-0002`...), compartilhado entre as lojas. O contador fica em `users.piece_sequence` e é incrementado na mesma transação do cadastro, então cadastros simultâneos não repetem número.
-- `suggestedPriceCents` e `finalPriceCents` começam `null`; são preenchidos pela precificação (#21).
+- `suggestedPriceCents` é calculado no cadastro (veja Precificação).
 - A loja e o código de uma peça não mudam depois do cadastro.
 
 **Movimentações:** `direction` (`in` ou `out`), `quantity` (≥ 1), `reason` e `note` opcional (até 500).
@@ -219,6 +220,46 @@ Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outr
 - O saldo só é gravado se não mudou desde a leitura; se outra movimentação aconteceu ao mesmo tempo, a resposta é `409` e nada é salvo.
 
 Para os próximos módulos: `piecesService.getOwnedPiece(ownerId, storeId, pieceId)` valida loja e peça de uma vez.
+
+## Precificação (RF07)
+
+O motor fica em `src/modules/pricing/pricing.ts`, como função pura (`calculatePricing`), com as mesmas tabelas do app.
+
+| Critério | Pontos |
+| --- | --- |
+| Marca | Luxo 40, Premium 30, Intermediária 20, Popular 10, Desconhecida/Outra 5 |
+| Conservação | Novo com etiqueta 35, Excelente 30, Muito bom 25, Bom 20, Regular 10 |
+| Estilo | Vintage e Old Money 20, Y2K 18, Retrô, Streetwear e Cottagecore 15, Boho e Clássico 12, Minimalista, Esportivo e Social 10, Casual 8 |
+
+| Pontuação total | Valorização |
+| --- | --- |
+| 100 ou mais | +180% |
+| 80 a 99 | +140% |
+| 60 a 79 | +100% |
+| 40 a 59 | +70% |
+| até 39 | +40% |
+
+- Preço sugerido = aquisição × (100 + percentual) / 100.
+- Lucro estimado = sugerido − aquisição.
+- Tudo em centavos inteiros, sem ponto flutuante.
+- Fração de centavo é arredondada meio para cima (5 centavos + 70% = 8,5 → 9).
+- Com as tabelas atuais, a pontuação máxima é 95 (Luxo + Novo com etiqueta + Vintage/Old Money), então a faixa de +180% ainda não é alcançada.
+
+| Rota | O que faz |
+| --- | --- |
+| `POST /pricing/preview` | Simula antes do cadastro. Corpo: `brandId`, `condition`, `style`, `acquisitionPriceCents`. Devolve pontos, `score`, `percent`, `suggestedPriceCents` e `estimatedProfitCents`. |
+| `GET /stores/:storeId/pieces/:pieceId/pricing` | Cálculo da peça com o preço final: além do acima, `finalPriceCents`, `finalProfitCents` e `finalPercent` (null quando o custo é zero). |
+| `PUT /stores/:storeId/pieces/:pieceId/price` | Grava o preço final escolhido (`{ finalPriceCents }`, inteiro > 0, até R$ 10 milhões). Devolve a peça com `pricing`. |
+
+Quando cada preço muda:
+
+| Evento | Preço sugerido | Preço final |
+| --- | --- | --- |
+| Cadastro | Calculado | Igual ao sugerido, ou o `finalPriceCents` enviado |
+| Edição de marca, conservação, estilo ou preço de aquisição | Recalculado | Não muda |
+| Edição de outros campos | Não muda | Não muda |
+| `PUT .../price` | Atualizado | O valor enviado |
+| Classificação de uma marca personalizada muda | Recalculado nas peças não vendidas da marca | Não muda |
 
 ## Padrões
 

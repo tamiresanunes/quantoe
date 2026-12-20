@@ -4,6 +4,7 @@ import { parseInput } from '../../lib/validation.js';
 import { requireAuth } from '../../plugins/authenticate.js';
 import {
   createPieceBodySchema,
+  finalPriceBodySchema,
   movementBodySchema,
   pieceParamsSchema,
   storeParamsSchema,
@@ -61,6 +62,37 @@ export function piecesRoutes(pieces: PiecesService) {
       const { status } = parseInput(updateStatusBodySchema, request.body);
       return {
         piece: await pieces.setStatus(identity.id, storeId, pieceId, status),
+      };
+    });
+
+    app.get('/stores/:storeId/pieces/:pieceId/pricing', async (request) => {
+      const { identity } = requireAuth(request);
+      const { storeId, pieceId } = parseInput(
+        pieceParamsSchema,
+        request.params,
+      );
+      return {
+        pricing: await pieces.getPricing(identity.id, storeId, pieceId),
+      };
+    });
+
+    app.put('/stores/:storeId/pieces/:pieceId/price', async (request) => {
+      const { identity } = requireAuth(request);
+      const { storeId, pieceId } = parseInput(
+        pieceParamsSchema,
+        request.params,
+      );
+      const { finalPriceCents } = parseInput(
+        finalPriceBodySchema,
+        request.body,
+      );
+      return {
+        piece: await pieces.setFinalPrice(
+          identity.id,
+          storeId,
+          pieceId,
+          finalPriceCents,
+        ),
       };
     });
 

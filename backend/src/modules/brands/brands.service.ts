@@ -51,7 +51,15 @@ function toDto(brand: BrandRecord): BrandDto {
   };
 }
 
-export function createBrandsService(brands: BrandsRepository) {
+export type BrandsServiceHooks = {
+  /** Chamado depois que a classificação de uma marca personalizada muda. */
+  onTierChanged?: (brand: BrandRecord) => Promise<void>;
+};
+
+export function createBrandsService(
+  brands: BrandsRepository,
+  hooks: BrandsServiceHooks = {},
+) {
   /**
    * Marca que o usuário pode usar em peças: do sistema ou criada por ele.
    * Marcas personalizadas de outras pessoas respondem 404.
@@ -182,6 +190,7 @@ export function createBrandsService(brands: BrandsRepository) {
             : {}),
         }),
       );
+      if (brand.tier !== current.tier) await hooks.onTierChanged?.(brand);
       return toDto(brand);
     },
 
