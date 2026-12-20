@@ -55,7 +55,7 @@ export type PiecePricingDto = PricingResult & {
 
 const MAX_QUANTITY = 999_999;
 
-function toDto(piece: PieceRecord): PieceDto {
+export function pieceToDto(piece: PieceRecord): PieceDto {
   return {
     ...piece,
     acquisitionDate: dateToCivilDate(piece.acquisitionDate),
@@ -200,7 +200,7 @@ export function createPiecesService({
         maxPriceCents: query.maxPriceCents,
         sort: query.sort,
       });
-      return found.map(toDto);
+      return found.map(pieceToDto);
     },
 
     async get(
@@ -210,7 +210,7 @@ export function createPiecesService({
     ): Promise<PieceDetailDto> {
       const piece = await getOwnedPiece(ownerId, storeId, pieceId);
       const movements = await pieces.listMovements(piece.id);
-      return { ...toDto(piece), movements: movements.map(movementToDto) };
+      return { ...pieceToDto(piece), movements: movements.map(movementToDto) };
     },
 
     async create(
@@ -246,7 +246,7 @@ export function createPiecesService({
         suggestedPriceCents,
         finalPriceCents: input.finalPriceCents ?? suggestedPriceCents,
       });
-      return toDto(piece);
+      return pieceToDto(piece);
     },
 
     async update(
@@ -291,7 +291,7 @@ export function createPiecesService({
           ? { acquisitionDate: civilDateToDate(acquisitionDate) }
           : {}),
       });
-      return toDto(piece);
+      return pieceToDto(piece);
     },
 
     async setStatus(
@@ -301,7 +301,7 @@ export function createPiecesService({
       status: PieceStatus,
     ): Promise<PieceDto> {
       await getOwnedPiece(ownerId, storeId, pieceId);
-      return toDto(await pieces.update(pieceId, { status }));
+      return pieceToDto(await pieces.update(pieceId, { status }));
     },
 
     async move(
@@ -359,7 +359,10 @@ export function createPiecesService({
       }
 
       const movements = await pieces.listMovements(piece.id);
-      return { ...toDto(updated), movements: movements.map(movementToDto) };
+      return {
+        ...pieceToDto(updated),
+        movements: movements.map(movementToDto),
+      };
     },
 
     /** Simula o preço antes do cadastro, com uma marca que a usuária pode usar. */
@@ -400,7 +403,7 @@ export function createPiecesService({
         finalPriceCents,
         suggestedPriceCents: pricing.suggestedPriceCents,
       });
-      return { ...toDto(piece), pricing: pricingDto(piece, pricing) };
+      return { ...pieceToDto(piece), pricing: pricingDto(piece, pricing) };
     },
 
     /**
