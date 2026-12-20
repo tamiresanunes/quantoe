@@ -281,7 +281,44 @@ Quando cada preço muda:
 - A consulta sempre fica restrita à loja da rota, que precisa ser do usuário (`404` se não for). Filtrar pela categoria de outra pessoa só não encontra nada.
 - A busca usa a coluna `pieces.normalized_name`, gravada a cada cadastro ou edição. A migration `20261221000000_add_piece_search` preenche as peças existentes sem tirar acentos; eles saem na próxima edição da peça.
 - Os curingas `%` e `_` da busca são tratados como texto.
-- Os filtros de alertas do app (paradas, baixo estoque) ficam para a #23.
+- Os alertas do app (paradas, estoque baixo, esgotadas) vêm de `GET /stores/:storeId/alerts` (veja Preferências e alertas).
+
+## Preferências e alertas de estoque (RF08, RF09)
+
+Cada loja tem as próprias preferências. Sem configuração, valem os padrões do app.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /stores/:storeId/preferences` | Preferências da loja, com o mínimo efetivo de cada categoria do usuário. |
+| `PATCH /stores/:storeId/preferences` | Altera só os campos enviados. |
+| `GET /stores/:storeId/alerts` | Peças paradas, categorias com baixo estoque, alerta de cada peça e contagens. |
+
+| Preferência | Padrão | Regra |
+| --- | --- | --- |
+| `idleDays` | 60 | Dias desde a aquisição para a peça ser considerada parada. De 1 a 3650. |
+| `idlePieceAlerts` | `true` | Liga ou desliga o aviso de peças paradas. |
+| `lowStockAlerts` | `true` | Liga ou desliga o aviso de baixo estoque. |
+| `defaultMinimum` | 2 | Mínimo das categorias sem valor próprio. De 0 a 999. |
+| `categoryMinimums` | veja abaixo | Lista de `{ categoryId, minimum }`; `minimum: null` volta a categoria ao valor inicial ou padrão. |
+
+Mínimo efetivo de uma categoria (campo `source`):
+
+1. `store`: o definido para esta loja;
+2. `initial`: o valor inicial do app para Casacos (1), Vestidos (2), Calças (3), Camisas (1) e Acessórios (2);
+3. `default`: o `defaultMinimum` da loja.
+
+**Peças paradas (RF08)**
+- Dias em estoque = hoje (fuso de São Paulo) − data de aquisição, em dias corridos.
+- Alerta quando os dias passam do limite (`daysInStock > idleDays`), em peças não vendidas e com saldo.
+- `suggestClearance` sugere colocar a peça em liquidação; é `false` se ela já estiver em liquidação.
+- Ordem: das mais antigas para as mais novas.
+
+**Baixo estoque (RF09)**
+- `lowCategories`: categorias com menos unidades não vendidas **nesta loja** que o mínimo (`quantity < minimum`), incluindo categorias sem peças. Mínimo 0 nunca alerta.
+- `pieceStock`: alerta de cada peça, igual aos filtros "Estoque baixo" e "Esgotadas" do app. Saldo 0 é `exhausted`; saldo até o mínimo da categoria é `low`.
+- `counts.total` soma peças paradas e categorias com baixo estoque.
+
+As preferências ficam em `store_preferences` e `category_stock_minimums` (migration `20261222000000_store_alert_preferences`). Apagar uma categoria apaga os mínimos dela.
 
 ## Padrões
 

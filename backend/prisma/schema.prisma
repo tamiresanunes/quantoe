@@ -106,9 +106,14 @@ model Store {
 
 /// Preferências de alerta por loja. Sem registro, os serviços aplicam os valores padrão.
 model StorePreference {
-  storeId        String   @id @map("store_id") @db.Uuid
-  staleAfterDays Int      @map("stale_after_days")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  storeId         String   @id @map("store_id") @db.Uuid
+  /// Dias desde a aquisição para uma peça ser considerada parada (RF08).
+  staleAfterDays  Int      @default(60) @map("stale_after_days")
+  idlePieceAlerts Boolean  @default(true) @map("idle_piece_alerts")
+  lowStockAlerts  Boolean  @default(true) @map("low_stock_alerts")
+  /// Mínimo das categorias sem valor próprio nesta loja (RF09).
+  defaultMinimum  Int      @default(2) @map("default_minimum")
+  updatedAt       DateTime @updatedAt @map("updated_at")
 
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
