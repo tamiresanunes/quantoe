@@ -30,6 +30,8 @@ import {
   type PiecesRepository,
   type StockMovementRecord,
 } from '../../src/modules/pieces/pieces.repository.js';
+import type { AlertSettings } from '../../src/modules/alerts/alert-rules.js';
+import type { PreferencesRepository } from '../../src/modules/alerts/preferences.repository.js';
 import type {
   StoreRecord,
   StoresRepository,
@@ -517,6 +519,34 @@ export function createInMemoryPiecesRepository(
   };
 }
 
+/** Preferências de alerta em memória, por loja. */
+export function createInMemoryPreferencesRepository(): PreferencesRepository & {
+  settings: Map<string, AlertSettings>;
+  minimums: Map<string, Map<string, number>>;
+} {
+  const settings = new Map<string, AlertSettings>();
+  const minimums = new Map<string, Map<string, number>>();
+  return {
+    settings,
+    minimums,
+    async get(storeId) {
+      return {
+        settings: settings.has(storeId) ? { ...settings.get(storeId)! } : null,
+        minimums: new Map(minimums.get(storeId) ?? []),
+      };
+    },
+    async save(storeId, data) {
+      settings.set(storeId, { ...data.settings });
+      const own = new Map(minimums.get(storeId) ?? []);
+      for (const categoryId of data.clearMinimums) own.delete(categoryId);
+      for (const { categoryId, minimum } of data.setMinimums) {
+        own.set(categoryId, minimum);
+      }
+      minimums.set(storeId, own);
+    },
+  };
+}
+
 /** Cadastra um usuário pela API e devolve o perfil e o cabeçalho de autorização. */
 export async function registerUser(
   app: FastifyInstance,
@@ -545,11 +575,12 @@ export type TestContext = {
   categories: ReturnType<typeof createInMemoryCategoriesRepository>;
   brands: ReturnType<typeof createInMemoryBrandsRepository>;
   pieces: ReturnType<typeof createInMemoryPiecesRepository>;
+  preferences: ReturnType<typeof createInMemoryPreferencesRepository>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
 export async function buildTestApp(
-  options: { prisma?: PrismaClient } = {},
+  options: { prisma?: PrismaClient; today?: () => string } = {},
 ): Promise<TestContext> {
   const auth = createFakeAuthProvider();
   const users = createInMemoryUsersRepository();
@@ -560,6 +591,7 @@ export async function buildTestApp(
     category: (id) => categories.rows.get(id)?.normalizedName,
     brand: (id) => brands.rows.get(id)?.normalizedName,
   });
+  const preferences = createInMemoryPreferencesRepository();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -569,7 +601,8 @@ export async function buildTestApp(
         jwtSecret: TEST_JWT_SECRET,
       }),
     },
-    repositories: { users, stores, categories, brands, pieces },
+    repositories: { users, stores, categories, brands, pieces, preferences },
+    ...(options.today ? { today: options.today } : {}),
   });
-  return { app, auth, users, stores, categories, brands, pieces };
+  return { app, auth, users, stores, categories, brands, pieces, preferences };
 }

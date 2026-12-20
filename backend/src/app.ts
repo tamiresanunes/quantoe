@@ -39,6 +39,12 @@ import {
 } from './modules/pieces/pieces.repository.js';
 import { piecesRoutes } from './modules/pieces/pieces.routes.js';
 import { createPiecesService } from './modules/pieces/pieces.service.js';
+import { alertsRoutes } from './modules/alerts/alerts.routes.js';
+import { createAlertsService } from './modules/alerts/alerts.service.js';
+import {
+  createPrismaPreferencesRepository,
+  type PreferencesRepository,
+} from './modules/alerts/preferences.repository.js';
 import { pricingRoutes } from './modules/pricing/pricing.routes.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
@@ -62,7 +68,10 @@ export type BuildAppOptions = {
     categories?: CategoriesRepository;
     brands?: BrandsRepository;
     pieces?: PiecesRepository;
+    preferences?: PreferencesRepository;
   };
+  /** Data de hoje (YYYY-MM-DD) para os alertas. Por padrão, o dia em São Paulo. */
+  today?: () => string;
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
 };
@@ -108,11 +117,23 @@ export async function buildApp(
     repositories.stores ?? createPrismaStoresRepository(options.prisma),
   );
 
+  const piecesRepository =
+    repositories.pieces ?? createPrismaPiecesRepository(options.prisma);
   const piecesService = createPiecesService({
-    pieces: repositories.pieces ?? createPrismaPiecesRepository(options.prisma),
+    pieces: piecesRepository,
     stores: storesService,
     categories: categoriesService,
     brands: brandsService,
+  });
+
+  const alertsService = createAlertsService({
+    preferences:
+      repositories.preferences ??
+      createPrismaPreferencesRepository(options.prisma),
+    pieces: piecesRepository,
+    stores: storesService,
+    categories: categoriesService,
+    ...(options.today ? { today: options.today } : {}),
   });
 
   await app.register(healthRoutes);
@@ -123,6 +144,7 @@ export async function buildApp(
   await app.register(brandsRoutes(brandsService, authService));
   await app.register(piecesRoutes(piecesService));
   await app.register(pricingRoutes(piecesService));
+  await app.register(alertsRoutes(alertsService));
 
   return app;
 }
