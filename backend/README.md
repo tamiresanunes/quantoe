@@ -144,6 +144,8 @@ Sobe a mesma API, com o mesmo banco e as mesmas regras, trocando só o login: as
 | `LOCAL_AUTH_FILE` | `.local-auth.json` | Onde guardar as contas |
 | `LOCAL_AUTH_TOKEN_TTL` | `3600` | Validade do access token, em segundos (use algo curto, como `90`, para testar a renovação) |
 
+Como no Supabase, um refresh token já trocado ainda é aceito por 10 segundos. Assim, recarregar o app no meio de uma renovação não derruba a sessão.
+
 As variáveis `SUPABASE_*` podem ficar vazias nesse modo. O servidor se recusa a subir com `NODE_ENV=production`.
 
 ## Lojas (RF03)
