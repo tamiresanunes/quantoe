@@ -104,6 +104,25 @@ npm run start
 
 Para rodar a API, siga [backend/README.md](backend/README.md). O app continua funcionando com mocks sem precisar do backend.
 
+### App ligado à API
+
+Hoje só **login, cadastro, sessão e perfil** usam a API; lojas, catálogo, peças e relatórios continuam com dados simulados até as próximas issues (#26 a #29).
+
+1. Suba a API (`npm run dev`, com Supabase, ou `npm run dev:local-auth`, sem Supabase) com `CORS_ORIGINS=http://localhost:8081` no `backend/.env`.
+2. Em `frontend/.env` (veja `frontend/.env.example`):
+
+   ```bash
+   EXPO_PUBLIC_DATA_SOURCE=api
+   EXPO_PUBLIC_API_URL=http://localhost:3333
+   ```
+
+   No emulador Android, use `http://10.0.2.2:3333`; num celular físico, o IP do computador na rede (ex.: `http://192.168.0.10:3333`).
+3. `npm run start` e abra o app. Depois de mudar o `.env`, reinicie o Expo com `npx expo start --clear`.
+
+A sessão guarda só o refresh token: no celular, no armazenamento seguro do sistema (`expo-secure-store`); na web, no `localStorage`. O access token fica só na memória e é renovado sozinho antes de expirar. Se a renovação falhar, o app volta para o login.
+
+`expo-secure-store` é um módulo nativo novo: no Expo Go ele já vem incluído, mas um *development build* precisa ser gerado de novo. A foto de perfil ainda não é enviada para a API; o cadastro avisa isso quando uma foto é escolhida.
+
 ## Convenções e documentação
 
 - [Convenções de desenvolvimento](docs/CONVENTIONS.md): TypeScript, organização, Git, testes e segurança.

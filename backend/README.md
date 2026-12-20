@@ -39,6 +39,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | Script | O que faz |
 | --- | --- |
 | `npm run dev` | Sobe a API com recarga automática (tsx) |
+| `npm run dev:local-auth` | Sobe a API com login local, sem Supabase (só desenvolvimento) |
 | `npm run build` / `npm start` | Compila para `dist/` e executa a versão compilada |
 | `npm test` | Roda os testes (Vitest) |
 | `npm run typecheck` | Verifica os tipos |
@@ -108,15 +109,42 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 
 - E-mail é guardado em minúsculas e é único (`409 CONFLICT` se já existir).
 - Senha com 8 a 72 caracteres (o mesmo mínimo do app; 72 é o limite do Supabase).
-- `photoUrl` precisa ser uma URL `http(s)`. O envio da imagem para o Storage será tratado na integração (#25).
+- `photoUrl` precisa ser uma URL `http(s)`. O envio da imagem para o Storage ainda não existe: o app cadastra e edita o perfil sem foto.
 - O id do usuário vem sempre do token, nunca do corpo da requisição.
 - Se o perfil não puder ser salvo depois do cadastro no Supabase, a conta criada no Supabase é apagada. Se alguém logar com uma conta que existe só no Supabase, o perfil é criado no login.
 
-**Para usar um projeto Supabase de verdade:**
+### Configurar o Supabase (passo a passo)
 
-1. Crie um projeto em [supabase.com](https://supabase.com) e copie, em *Project Settings → API*, a URL, a chave anon/publishable e a chave service_role/secret para o `.env`.
-2. Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**. Desligado, o cadastro já devolve a sessão (é o que o app espera hoje). Ligado, o usuário precisa confirmar o e-mail antes do primeiro login.
-3. Opcional: usar o mesmo projeto como banco. Em *Connect*, copie a conexão do pooler (porta 6543, com `?pgbouncer=true`) para `DATABASE_URL` e a conexão direta (porta 5432) para `DIRECT_URL`, e rode `npm run db:deploy`.
+1. **Criar o projeto.** Em [supabase.com](https://supabase.com), crie uma organização (o plano gratuito serve) e um projeto. Guarde a senha do banco que você definir: ela vai nas URLs de conexão.
+2. **Copiar as chaves.** Em *Project Settings → API Keys* (ou *API*, nos projetos antigos):
+   - a **Project URL** vai em `SUPABASE_URL`;
+   - a chave **anon/publishable** vai em `SUPABASE_ANON_KEY`;
+   - a chave **service_role/secret** vai em `SUPABASE_SERVICE_ROLE_KEY`. Ela dá acesso total ao projeto: fica só no `backend/.env`, nunca no app, no Git ou em mensagens.
+3. **Assinatura dos tokens.** Em *Project Settings → JWT Keys*: se o projeto usa chaves assimétricas (padrão nos projetos novos), não precisa de mais nada, porque a API busca as chaves públicas (JWKS). Se ainda usa o *Legacy JWT secret*, copie-o para `SUPABASE_JWT_SECRET`.
+4. **Confirmação de e-mail.** Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**:
+   - desligado: o cadastro já devolve a sessão e o app entra direto (mais simples para testar);
+   - ligado: o app avisa que é preciso confirmar o e-mail e a pessoa entra depois de confirmar.
+5. **Redefinição de senha.** Em *Authentication → URL Configuration*, cadastre em *Redirect URLs* a página que vai receber o link do e-mail e use a mesma URL em `PASSWORD_RESET_REDIRECT_URL`. Sem ela, o Supabase usa a *Site URL* do projeto. O plano gratuito limita os envios de e-mail por hora; para uso real, configure um SMTP próprio em *Authentication → Emails*.
+6. **Banco (opcional, mas recomendado).** Em *Connect*, copie a conexão do pooler (porta 6543) para `DATABASE_URL`, acrescentando `?pgbouncer=true`, e a conexão direta (porta 5432) para `DIRECT_URL`. Depois rode `npm run db:deploy` e `npm run db:seed`.
+7. **CORS.** Em `CORS_ORIGINS`, liste as origens do app no navegador (ex.: `http://localhost:8081`). O app nativo não precisa disso.
+8. **Conferir.** `npm run dev`, depois `GET /health` e um `POST /auth/register` de teste (ou pelo app, como abaixo).
+
+### Sem Supabase: autenticação local (só desenvolvimento)
+
+Para testar o app de ponta a ponta antes de ter o projeto Supabase:
+
+```bash
+npm run dev:local-auth
+```
+
+Sobe a mesma API, com o mesmo banco e as mesmas regras, trocando só o login: as contas ficam em `backend/.local-auth.json` (senhas com hash scrypt, arquivo ignorado pelo Git) e os tokens são assinados com um segredo gerado a cada início. Por isso, ao reiniciar o servidor, o app renova a sessão sozinho pelo refresh token. Não envia e-mails (esqueci minha senha só responde `204`).
+
+| Variável | Padrão | Para quê |
+| --- | --- | --- |
+| `LOCAL_AUTH_FILE` | `.local-auth.json` | Onde guardar as contas |
+| `LOCAL_AUTH_TOKEN_TTL` | `3600` | Validade do access token, em segundos (use algo curto, como `90`, para testar a renovação) |
+
+As variáveis `SUPABASE_*` podem ficar vazias nesse modo. O servidor se recusa a subir com `NODE_ENV=production`.
 
 ## Lojas (RF03)
 
@@ -371,5 +399,5 @@ TEST_DATABASE_URL="<url do banco local>" npm test
 
 ## Pendências para as próximas issues
 
-- Enviar fotos de perfil, logo e peças para o Supabase Storage (integração, #25).
+- Enviar fotos de perfil, logo e peças para o Supabase Storage (fica para uma issue nova; o perfil já funciona sem foto).
 - Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).
