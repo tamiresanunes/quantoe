@@ -69,12 +69,14 @@ enum StockMovementReason {
 
 /// Perfil do usuário. O id é o mesmo do usuário no Supabase Auth; senhas ficam só no Supabase.
 model User {
-  id        String   @id @db.Uuid
-  name      String
-  email     String   @unique
-  photoUrl  String?  @map("photo_url")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id            String   @id @db.Uuid
+  name          String
+  email         String   @unique
+  photoUrl      String?  @map("photo_url")
+  /// Último número usado no código das peças (QE-0001, QE-0002...), único por usuário.
+  pieceSequence Int      @default(0) @map("piece_sequence")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   stores     Store[]
   categories Category[]

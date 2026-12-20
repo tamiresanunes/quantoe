@@ -177,6 +177,49 @@ Rotas autenticadas. Erros de nome repetido e de exclusão bloqueada respondem `4
 
 Para os próximos módulos: `categoriesService.getOwnedCategory()` e `brandsService.getUsableBrand()` validam se a categoria/marca pode ser usada pelo usuário.
 
+## Peças (RF06)
+
+Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outra pessoa, peça de outra loja e ids inexistentes respondem `404`.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /stores/:storeId/pieces` | Lista as peças da loja, mais recentes primeiro. Filtros chegam na #22. |
+| `POST /stores/:storeId/pieces` | Cadastra uma peça. `201 { piece }`. |
+| `GET /stores/:storeId/pieces/:pieceId` | Detalhes, com o histórico de movimentações (`movements`). |
+| `PATCH /stores/:storeId/pieces/:pieceId` | Edita os dados da peça (qualquer campo do cadastro, menos quantidade). |
+| `PUT /stores/:storeId/pieces/:pieceId/status` | Altera o status: `available`, `reserved`, `clearance` ou `sold`. |
+| `POST /stores/:storeId/pieces/:pieceId/movements` | Registra entrada ou saída de estoque e devolve a peça atualizada. |
+| `DELETE /stores/:storeId/pieces/:pieceId` | Exclui a peça e o histórico. `204`. |
+
+**Cadastro:**
+
+| Campo | Regra |
+| --- | --- |
+| `name` | Obrigatório, até 80 caracteres. |
+| `categoryId` | Categoria do usuário. |
+| `brandId` | Marca do sistema ou personalizada do usuário. |
+| `condition` | `new_with_tag`, `excellent`, `very_good`, `good` ou `fair`. |
+| `style` | `vintage`, `old_money`, `y2k`, `retro`, `streetwear`, `cottagecore`, `boho`, `classic`, `minimalist`, `sporty`, `social` ou `casual`. |
+| `acquisitionPriceCents` | Inteiro em centavos, ≥ 0. |
+| `acquisitionDate` | `AAAA-MM-DD`, data válida e não futura (fuso de São Paulo). |
+| `quantity` | Opcional, padrão 1, de 1 a 999.999. |
+| `status` | Opcional, padrão `available`. |
+| `acquisitionPlace`, `size`, `collection`, `notes` | Opcionais (até 100, 20, 80 e 500 caracteres). Texto vazio vira `null`. |
+| `photoUrl` | Opcional, URL `http(s)`. |
+
+- Cada peça recebe um código sequencial por usuário (`QE-0001`, `QE-0002`...), compartilhado entre as lojas. O contador fica em `users.piece_sequence` e é incrementado na mesma transação do cadastro, então cadastros simultâneos não repetem número.
+- `suggestedPriceCents` e `finalPriceCents` começam `null`; são preenchidos pela precificação (#21).
+- A loja e o código de uma peça não mudam depois do cadastro.
+
+**Movimentações:** `direction` (`in` ou `out`), `quantity` (≥ 1), `reason` e `note` opcional (até 500).
+
+- Motivos de entrada: `purchase`, `return`, `adjustment`. De saída: `sale`, `exchange`, `damage`, `adjustment`.
+- A saída não pode passar do saldo.
+- Venda que zera o saldo marca a peça como `sold`; uma entrada em peça vendida volta para `available` (mesma regra do app).
+- O saldo só é gravado se não mudou desde a leitura; se outra movimentação aconteceu ao mesmo tempo, a resposta é `409` e nada é salvo.
+
+Para os próximos módulos: `piecesService.getOwnedPiece(ownerId, storeId, pieceId)` valida loja e peça de uma vez.
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
