@@ -44,12 +44,7 @@ export type StockMovementRecord = {
 
 export type CreatePieceData = Omit<
   PieceRecord,
-  | 'id'
-  | 'code'
-  | 'suggestedPriceCents'
-  | 'finalPriceCents'
-  | 'createdAt'
-  | 'updatedAt'
+  'id' | 'code' | 'createdAt' | 'updatedAt'
 >;
 
 export type UpdatePieceData = Partial<
@@ -71,6 +66,12 @@ export interface PiecesRepository {
   create(ownerId: string, data: CreatePieceData): Promise<PieceRecord>;
   update(id: string, data: UpdatePieceData): Promise<PieceRecord>;
   delete(id: string): Promise<void>;
+  /** Peças não vendidas da marca, em todas as lojas (recálculo de sugestão). */
+  listUnsoldByBrand(brandId: string): Promise<PieceRecord[]>;
+  /** Grava novos preços sugeridos de várias peças numa transação só. */
+  setSuggestedPrices(
+    updates: { id: string; suggestedPriceCents: number }[],
+  ): Promise<void>;
   /**
    * Registra a movimentação e grava o novo saldo e status juntos.
    * Só aplica se o saldo ainda for `expectedQuantity`; caso contrário devolve
@@ -140,6 +141,24 @@ export function createPrismaPiecesRepository(
 
     async delete(id) {
       await prisma.piece.delete({ where: { id } });
+    },
+
+    listUnsoldByBrand(brandId) {
+      return prisma.piece.findMany({
+        where: { brandId, status: { not: 'sold' } },
+      });
+    },
+
+    async setSuggestedPrices(updates) {
+      if (updates.length === 0) return;
+      await prisma.$transaction(
+        updates.map(({ id, suggestedPriceCents }) =>
+          prisma.piece.update({
+            where: { id },
+            data: { suggestedPriceCents },
+          }),
+        ),
+      );
     },
 
     applyMovement(pieceId, expectedQuantity, next, movement) {

@@ -39,6 +39,7 @@ import {
 } from './modules/pieces/pieces.repository.js';
 import { piecesRoutes } from './modules/pieces/pieces.routes.js';
 import { createPiecesService } from './modules/pieces/pieces.service.js';
+import { pricingRoutes } from './modules/pricing/pricing.routes.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -91,6 +92,10 @@ export async function buildApp(
   );
   const brandsService = createBrandsService(
     repositories.brands ?? createPrismaBrandsRepository(options.prisma),
+    {
+      // piecesService é criado abaixo; o gancho só roda depois da montagem.
+      onTierChanged: (brand) => piecesService.recalculateBrand(brand),
+    },
   );
   const authService = createAuthService({
     provider: options.auth.provider,
@@ -117,6 +122,7 @@ export async function buildApp(
   await app.register(categoriesRoutes(categoriesService, authService));
   await app.register(brandsRoutes(brandsService, authService));
   await app.register(piecesRoutes(piecesService));
+  await app.register(pricingRoutes(piecesService));
 
   return app;
 }

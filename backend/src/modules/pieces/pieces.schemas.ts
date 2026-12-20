@@ -9,8 +9,13 @@ import {
   PIECE_STYLES,
 } from './piece-enums.js';
 
-/** Limites do app (frontend/src/services/mock/mock-store-service.ts). */
-const MAX_PRICE_CENTS = 1_000_000_000;
+/**
+ * Teto do preço de aquisição (R$ 5 milhões). Com a maior valorização (+180%),
+ * o sugerido fica em até R$ 14 milhões, dentro do INTEGER do PostgreSQL.
+ */
+export const MAX_ACQUISITION_PRICE_CENTS = 500_000_000;
+/** Teto do preço final definido pela usuária (R$ 10 milhões, igual ao app). */
+export const MAX_FINAL_PRICE_CENTS = 1_000_000_000;
 const MAX_QUANTITY = 999_999;
 
 function requiredText(label: string, max: number) {
@@ -61,7 +66,9 @@ const pieceFields = {
       error: 'Informe o preço de aquisição em centavos (número inteiro).',
     })
     .min(0, { error: 'O preço de aquisição não pode ser negativo.' })
-    .max(MAX_PRICE_CENTS, { error: 'Preço de aquisição acima do permitido.' }),
+    .max(MAX_ACQUISITION_PRICE_CENTS, {
+      error: 'O preço de aquisição pode ser de até R$ 5.000.000,00.',
+    }),
   acquisitionDate: acquisitionDateSchema,
   acquisitionPlace: optionalText(100),
   size: optionalText(20),
@@ -73,6 +80,14 @@ const pieceFields = {
     .nullable(),
   status: z.enum(PIECE_STATUSES, { error: 'Selecione um status válido.' }),
 };
+
+const finalPriceSchema = z
+  .number({ error: 'Informe o preço final em centavos.' })
+  .int({ error: 'Informe o preço final em centavos (número inteiro).' })
+  .min(1, { error: 'Informe um preço final maior que zero.' })
+  .max(MAX_FINAL_PRICE_CENTS, {
+    error: 'O preço final pode ser de até R$ 10.000.000,00.',
+  });
 
 const quantitySchema = z
   .number({ error: 'Informe a quantidade.' })
@@ -95,6 +110,8 @@ export const createPieceBodySchema = z.object({
   photoUrl: pieceFields.photoUrl.optional(),
   quantity: quantitySchema.default(1),
   status: pieceFields.status.default('available'),
+  /** Opcional: sem ele, o preço final começa igual ao sugerido. */
+  finalPriceCents: finalPriceSchema.optional(),
 });
 
 /**
@@ -123,6 +140,18 @@ export const updatePieceBodySchema = z
 
 export const updateStatusBodySchema = z.object({
   status: pieceFields.status,
+});
+
+export const finalPriceBodySchema = z.object({
+  finalPriceCents: finalPriceSchema,
+});
+
+/** Simulação antes do cadastro: só os critérios que entram no cálculo. */
+export const pricingPreviewBodySchema = z.object({
+  brandId: pieceFields.brandId,
+  condition: pieceFields.condition,
+  style: pieceFields.style,
+  acquisitionPriceCents: pieceFields.acquisitionPriceCents,
 });
 
 export const movementBodySchema = z
@@ -154,3 +183,4 @@ export const pieceParamsSchema = z.object({
 export type CreatePieceBody = z.infer<typeof createPieceBodySchema>;
 export type UpdatePieceBody = z.infer<typeof updatePieceBodySchema>;
 export type MovementBody = z.infer<typeof movementBodySchema>;
+export type PricingPreviewBody = z.infer<typeof pricingPreviewBodySchema>;

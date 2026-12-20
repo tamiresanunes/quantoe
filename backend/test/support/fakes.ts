@@ -421,8 +421,6 @@ export function createInMemoryPiecesRepository(): PiecesRepository & {
         ...data,
         id: randomUUID(),
         code: formatPieceCode(sequence),
-        suggestedPriceCents: null,
-        finalPriceCents: null,
         createdAt: now,
         updatedAt: now,
       };
@@ -439,6 +437,17 @@ export function createInMemoryPiecesRepository(): PiecesRepository & {
     async delete(id) {
       rows.delete(id);
       movements.delete(id);
+    },
+    async listUnsoldByBrand(brandId) {
+      return [...rows.values()]
+        .filter((row) => row.brandId === brandId && row.status !== 'sold')
+        .map((row) => ({ ...row }));
+    },
+    async setSuggestedPrices(updates) {
+      for (const { id, suggestedPriceCents } of updates) {
+        const current = rows.get(id);
+        if (current) rows.set(id, { ...current, suggestedPriceCents });
+      }
     },
     async applyMovement(pieceId, expectedQuantity, next, movement) {
       const current = rows.get(pieceId);
