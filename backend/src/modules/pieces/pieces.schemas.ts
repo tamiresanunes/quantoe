@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { isValidCivilDate, todayCivilDate } from '../../lib/civil-date.js';
-import { collapseSpaces } from '../../lib/text.js';
+import { collapseSpaces, normalizeName, UUID_PATTERN } from '../../lib/text.js';
 import {
   MOVEMENT_REASONS,
   PIECE_CONDITIONS,
@@ -174,6 +174,87 @@ export const movementBodySchema = z
     },
   );
 
+/**
+ * Aceita um valor (`?status=sold`) ou vários, repetindo o parâmetro
+ * (`?status=sold&status=reserved`) ou separando por vírgula (`?status=sold,reserved`).
+ */
+function listParam<T extends z.ZodType<string, string>>(item: T) {
+  return z
+    .union([z.string(), z.array(z.string())])
+    .transform((value) =>
+      (Array.isArray(value) ? value : [value])
+        .flatMap((entry) => entry.split(','))
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    )
+    .superRefine((values, ctx) => {
+      if (values.length > 50) {
+        ctx.addIssue({ code: 'custom', message: 'Use até 50 valores.' });
+        return;
+      }
+      // O erro aponta para o parâmetro (`status`), não para a posição (`status.1`).
+      const invalid = values
+        .map((entry) => item.safeParse(entry))
+        .find((result) => !result.success);
+      if (invalid?.error) {
+        ctx.addIssue({
+          code: 'custom',
+          message: invalid.error.issues[0]?.message ?? 'Valor inválido.',
+        });
+      }
+    })
+    .transform((values) => values as z.output<T>[])
+    .optional();
+}
+
+const uuidParam = (message: string) =>
+  z.string().regex(UUID_PATTERN, { error: message });
+
+/** Preço em centavos vindo da URL (texto com dígitos). */
+const priceParam = (label: string) =>
+  z
+    .string()
+    .regex(/^\d{1,10}$/, {
+      error: `Informe o preço ${label} em centavos (número inteiro).`,
+    })
+    .transform(Number)
+    .optional();
+
+/** Filtros do estoque (RF10): todos os informados valem ao mesmo tempo. */
+export const listPiecesQuerySchema = z
+  .object({
+    search: z
+      .string()
+      .max(100, { error: 'Use até 100 caracteres na busca.' })
+      .transform(normalizeName)
+      .optional(),
+    categoryId: listParam(uuidParam('Categoria inválida.')),
+    brandId: listParam(uuidParam('Marca inválida.')),
+    condition: listParam(
+      z.enum(PIECE_CONDITIONS, {
+        error: 'Estado de conservação inválido.',
+      }),
+    ),
+    status: listParam(z.enum(PIECE_STATUSES, { error: 'Status inválido.' })),
+    minPriceCents: priceParam('mínimo'),
+    maxPriceCents: priceParam('máximo'),
+    sort: z
+      .enum(['recent', 'price_asc', 'price_desc'], {
+        error: 'Ordenação inválida.',
+      })
+      .default('recent'),
+  })
+  .refine(
+    (query) =>
+      query.minPriceCents === undefined ||
+      query.maxPriceCents === undefined ||
+      query.minPriceCents <= query.maxPriceCents,
+    {
+      error: 'O preço mínimo não pode ser maior que o máximo.',
+      path: ['maxPriceCents'],
+    },
+  );
+
 export const storeParamsSchema = z.object({ storeId: z.string() });
 export const pieceParamsSchema = z.object({
   storeId: z.string(),
@@ -183,4 +264,5 @@ export const pieceParamsSchema = z.object({
 export type CreatePieceBody = z.infer<typeof createPieceBodySchema>;
 export type UpdatePieceBody = z.infer<typeof updatePieceBodySchema>;
 export type MovementBody = z.infer<typeof movementBodySchema>;
+export type ListPiecesQuery = z.infer<typeof listPiecesQuerySchema>;
 export type PricingPreviewBody = z.infer<typeof pricingPreviewBodySchema>;

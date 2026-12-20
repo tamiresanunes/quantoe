@@ -387,8 +387,17 @@ export function createInMemoryBrandsRepository(): BrandsRepository & {
   };
 }
 
-/** Repositório de peças em memória, com a mesma numeração de códigos por usuário. */
-export function createInMemoryPiecesRepository(): PiecesRepository & {
+/**
+ * Repositório de peças em memória, com a mesma numeração de códigos por usuário
+ * e os mesmos filtros do Prisma. `names` dá os nomes normalizados de marca e
+ * categoria usados na busca.
+ */
+export function createInMemoryPiecesRepository(
+  names: {
+    category?: (id: string) => string | undefined;
+    brand?: (id: string) => string | undefined;
+  } = {},
+): PiecesRepository & {
   rows: Map<string, PieceRecord>;
   movements: Map<string, StockMovementRecord[]>;
 } {
@@ -401,10 +410,50 @@ export function createInMemoryPiecesRepository(): PiecesRepository & {
   return {
     rows,
     movements,
-    async listByStore(storeId) {
+    async listByStore(storeId, filters = {}) {
+      const has = <T>(list: T[] | undefined, value: T) =>
+        !list?.length || list.includes(value);
+      const priced =
+        filters.minPriceCents !== undefined ||
+        filters.maxPriceCents !== undefined;
+      const search = filters.search;
+      const recent = (a: PieceRecord, b: PieceRecord) =>
+        b.createdAt.getTime() - a.createdAt.getTime();
+
       return [...rows.values()]
         .filter((row) => row.storeId === storeId)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        .filter((row) => has(filters.categoryIds, row.categoryId))
+        .filter((row) => has(filters.brandIds, row.brandId))
+        .filter((row) => has(filters.conditions, row.condition))
+        .filter((row) => has(filters.statuses, row.status))
+        .filter((row) => {
+          if (!priced) return true;
+          const price = row.finalPriceCents;
+          return (
+            price !== null &&
+            price >= (filters.minPriceCents ?? -Infinity) &&
+            price <= (filters.maxPriceCents ?? Infinity)
+          );
+        })
+        .filter(
+          (row) =>
+            !search ||
+            normalizeName(row.name).includes(search) ||
+            row.code.toLowerCase().includes(search) ||
+            (names.brand?.(row.brandId) ?? '').includes(search) ||
+            (names.category?.(row.categoryId) ?? '').includes(search),
+        )
+        .sort((a, b) => {
+          const sort = filters.sort ?? 'recent';
+          if (sort === 'recent') return recent(a, b);
+          const pa = a.finalPriceCents;
+          const pb = b.finalPriceCents;
+          if (pa === pb) return recent(a, b);
+          if (pa === null) return 1;
+          if (pb === null) return -1;
+          return sort === 'price_asc' ? pa - pb : pb - pa;
+        })
+        .map((row) => ({ ...row }));
     },
     async findById(id) {
       const row = rows.get(id);
@@ -507,7 +556,10 @@ export async function buildTestApp(
   const stores = createInMemoryStoresRepository();
   const categories = createInMemoryCategoriesRepository();
   const brands = createInMemoryBrandsRepository();
-  const pieces = createInMemoryPiecesRepository();
+  const pieces = createInMemoryPiecesRepository({
+    category: (id) => categories.rows.get(id)?.normalizedName,
+    brand: (id) => brands.rows.get(id)?.normalizedName,
+  });
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {

@@ -1,4 +1,6 @@
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaClient } from '../../lib/prisma.js';
+import { normalizeName } from '../../lib/text.js';
 import type {
   PieceCondition,
   PieceStatus,
@@ -51,6 +53,25 @@ export type UpdatePieceData = Partial<
   Omit<CreatePieceData, 'storeId' | 'quantity'>
 >;
 
+export type PieceSort = 'recent' | 'price_asc' | 'price_desc';
+
+/**
+ * Filtros do estoque (RF10). Todos os critérios informados valem juntos (E);
+ * numa lista, basta a peça bater com um dos valores (OU).
+ */
+export type PieceFilters = {
+  /** Texto já normalizado (sem acentos, minúsculas). */
+  search?: string;
+  categoryIds?: string[];
+  brandIds?: string[];
+  conditions?: PieceCondition[];
+  statuses?: PieceStatus[];
+  /** Faixa do preço final, inclusive nas pontas. */
+  minPriceCents?: number;
+  maxPriceCents?: number;
+  sort?: PieceSort;
+};
+
 export type MovementData = {
   direction: StockMovementDirection;
   quantity: number;
@@ -59,7 +80,7 @@ export type MovementData = {
 };
 
 export interface PiecesRepository {
-  listByStore(storeId: string): Promise<PieceRecord[]>;
+  listByStore(storeId: string, filters?: PieceFilters): Promise<PieceRecord[]>;
   findById(id: string): Promise<PieceRecord | null>;
   listMovements(pieceId: string): Promise<StockMovementRecord[]>;
   /** Cria a peça com o próximo código do usuário (QE-0001, QE-0002...). */
@@ -89,19 +110,89 @@ export function formatPieceCode(sequence: number): string {
   return `QE-${String(sequence).padStart(4, '0')}`;
 }
 
+/** A coluna de busca é interna: não sai nas respostas. */
+const omitSearch = { normalizedName: true } as const;
+
+/**
+ * O `contains` do Prisma vira LIKE sem escapar os curingas: sem isso, buscar
+ * "%" ou "_" traria todas as peças.
+ */
+export function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+function whereFromFilters(
+  storeId: string,
+  filters: PieceFilters,
+): Prisma.PieceWhereInput {
+  const where: Prisma.PieceWhereInput = { storeId };
+  if (filters.categoryIds?.length) {
+    where.categoryId = { in: filters.categoryIds };
+  }
+  if (filters.brandIds?.length) where.brandId = { in: filters.brandIds };
+  if (filters.conditions?.length) {
+    where.condition = { in: filters.conditions };
+  }
+  if (filters.statuses?.length) where.status = { in: filters.statuses };
+  if (
+    filters.minPriceCents !== undefined ||
+    filters.maxPriceCents !== undefined
+  ) {
+    where.finalPriceCents = {
+      not: null,
+      ...(filters.minPriceCents !== undefined
+        ? { gte: filters.minPriceCents }
+        : {}),
+      ...(filters.maxPriceCents !== undefined
+        ? { lte: filters.maxPriceCents }
+        : {}),
+    };
+  }
+  if (filters.search) {
+    const search = escapeLike(filters.search);
+    where.OR = [
+      { normalizedName: { contains: search } },
+      { code: { contains: search, mode: 'insensitive' } },
+      { brand: { normalizedName: { contains: search } } },
+      { category: { normalizedName: { contains: search } } },
+    ];
+  }
+  return where;
+}
+
+function orderFromSort(
+  sort: PieceSort = 'recent',
+): Prisma.PieceOrderByWithRelationInput[] {
+  const recent: Prisma.PieceOrderByWithRelationInput[] = [
+    { createdAt: 'desc' },
+    { id: 'desc' },
+  ];
+  if (sort === 'recent') return recent;
+  return [
+    {
+      finalPriceCents: {
+        sort: sort === 'price_asc' ? 'asc' : 'desc',
+        nulls: 'last',
+      },
+    },
+    ...recent,
+  ];
+}
+
 export function createPrismaPiecesRepository(
   prisma: PrismaClient,
 ): PiecesRepository {
   return {
-    listByStore(storeId) {
+    listByStore(storeId, filters = {}) {
       return prisma.piece.findMany({
-        where: { storeId },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        where: whereFromFilters(storeId, filters),
+        orderBy: orderFromSort(filters.sort),
+        omit: omitSearch,
       });
     },
 
     findById(id) {
-      return prisma.piece.findUnique({ where: { id } });
+      return prisma.piece.findUnique({ where: { id }, omit: omitSearch });
     },
 
     listMovements(pieceId) {
@@ -130,13 +221,27 @@ export function createPrismaPiecesRepository(
           select: { pieceSequence: true },
         });
         return tx.piece.create({
-          data: { ...data, code: formatPieceCode(pieceSequence) },
+          data: {
+            ...data,
+            normalizedName: normalizeName(data.name),
+            code: formatPieceCode(pieceSequence),
+          },
+          omit: omitSearch,
         });
       });
     },
 
     update(id, data) {
-      return prisma.piece.update({ where: { id }, data });
+      return prisma.piece.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(data.name !== undefined
+            ? { normalizedName: normalizeName(data.name) }
+            : {}),
+        },
+        omit: omitSearch,
+      });
     },
 
     async delete(id) {
@@ -146,6 +251,7 @@ export function createPrismaPiecesRepository(
     listUnsoldByBrand(brandId) {
       return prisma.piece.findMany({
         where: { brandId, status: { not: 'sold' } },
+        omit: omitSearch,
       });
     },
 
@@ -172,7 +278,10 @@ export function createPrismaPiecesRepository(
         await tx.stockMovement.create({
           data: { ...movement, pieceId, balanceAfter: next.quantity },
         });
-        return tx.piece.findUnique({ where: { id: pieceId } });
+        return tx.piece.findUnique({
+          where: { id: pieceId },
+          omit: omitSearch,
+        });
       });
     },
   };
