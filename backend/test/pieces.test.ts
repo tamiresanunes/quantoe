@@ -146,8 +146,9 @@ describe('POST /stores/:storeId/pieces', () => {
       photoUrl: 'https://cdn.example.com/vestido.jpg',
       quantity: 1,
       status: 'available',
-      suggestedPriceCents: null,
-      finalPriceCents: null,
+      // Gucci (luxo, 40) + excelente (30) + vintage (20) = 90 → +140%.
+      suggestedPriceCents: 24000,
+      finalPriceCents: 24000,
     });
   });
 

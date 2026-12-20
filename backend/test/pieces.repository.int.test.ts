@@ -55,6 +55,8 @@ describe.skipIf(!databaseUrl)('PrismaPiecesRepository (integração)', () => {
       notes: null,
       quantity: 1,
       status: 'available',
+      suggestedPriceCents: 5600,
+      finalPriceCents: 5000,
     } as const;
   }
 
@@ -110,6 +112,29 @@ describe.skipIf(!databaseUrl)('PrismaPiecesRepository (integração)', () => {
     expect(applied).toMatchObject({ quantity: 0, status: 'sold' });
     expect(stale).toBeNull();
     expect(await pieces.listMovements(piece.id)).toHaveLength(1);
+  });
+
+  it('lista as peças não vendidas da marca e grava novas sugestões', async () => {
+    const pieces = createPrismaPiecesRepository(prisma);
+    const open = await pieces.create(ownerId, pieceData());
+    const sold = await pieces.create(ownerId, {
+      ...pieceData(),
+      status: 'sold',
+    });
+
+    const unsold = (await pieces.listUnsoldByBrand(base.brandId)).map(
+      (piece) => piece.id,
+    );
+    await pieces.setSuggestedPrices([
+      { id: open.id, suggestedPriceCents: 6800 },
+    ]);
+
+    expect(unsold).toContain(open.id);
+    expect(unsold).not.toContain(sold.id);
+    expect(await pieces.findById(open.id)).toMatchObject({
+      suggestedPriceCents: 6800,
+      finalPriceCents: 5000,
+    });
   });
 
   it('exclui a peça junto com o histórico', async () => {
