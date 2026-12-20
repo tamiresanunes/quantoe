@@ -320,6 +320,26 @@ Mínimo efetivo de uma categoria (campo `source`):
 
 As preferências ficam em `store_preferences` e `category_stock_minimums` (migration `20261222000000_store_alert_preferences`). Apagar uma categoria apaga os mínimos dela.
 
+## Indicadores do estoque (RF11)
+
+`GET /stores/:storeId/indicators` devolve os números do dashboard da loja. Loja de outra pessoa responde `404`.
+
+O estoque ativo são as peças não vendidas e com saldo (RN11.02). Valores em centavos inteiros.
+
+| Campo | O que é |
+| --- | --- |
+| `totalPieces` | Unidades em estoque (soma das quantidades). |
+| `listingCount` | Peças cadastradas com saldo. |
+| `investedCents` | Custo de aquisição × quantidade de todo o estoque ativo. |
+| `potentialSaleCents` | Preço final × quantidade das peças com preço final. |
+| `potentialProfitCents` | Venda potencial − custo dessas mesmas peças. |
+| `pricedPieces`, `unpricedPieces` | Unidades com e sem preço final. As sem preço entram no investido, mas não na venda nem no lucro (igual ao app). |
+| `byStatus` | Unidades livres, reservadas e em liquidação. |
+| `byCategory` | Por categoria: `quantity`, `listingCount`, `investedCents`, `potentialSaleCents`, `potentialProfitCents`. Só categorias com peças, da maior quantidade para a menor; empate em ordem alfabética. |
+
+- Os totais sempre batem com a soma das categorias.
+- As somas são verificadas para continuar exatas (inteiros seguros).
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:

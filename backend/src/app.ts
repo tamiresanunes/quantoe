@@ -40,6 +40,10 @@ import {
 import { piecesRoutes } from './modules/pieces/pieces.routes.js';
 import { createPiecesService } from './modules/pieces/pieces.service.js';
 import { alertsRoutes } from './modules/alerts/alerts.routes.js';
+import {
+  createIndicatorsService,
+  indicatorsRoutes,
+} from './modules/indicators/indicators.routes.js';
 import { createAlertsService } from './modules/alerts/alerts.service.js';
 import {
   createPrismaPreferencesRepository,
@@ -145,6 +149,15 @@ export async function buildApp(
   await app.register(piecesRoutes(piecesService));
   await app.register(pricingRoutes(piecesService));
   await app.register(alertsRoutes(alertsService));
+  await app.register(
+    indicatorsRoutes(
+      createIndicatorsService({
+        pieces: piecesRepository,
+        stores: storesService,
+        categories: categoriesService,
+      }),
+    ),
+  );
 
   return app;
 }
