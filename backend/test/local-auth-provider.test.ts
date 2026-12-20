@@ -53,8 +53,12 @@ describe('autenticação local de desenvolvimento', () => {
     });
   });
 
-  it('o refresh token vale uma vez só', async () => {
-    const { provider } = createLocalAuth({ file, tokenTtlSeconds: 60 });
+  it('o refresh token trocado deixa de valer depois do intervalo de reuso', async () => {
+    const { provider } = createLocalAuth({
+      file,
+      tokenTtlSeconds: 60,
+      refreshReuseSeconds: 0,
+    });
     const { session } = (await provider.signUp(account)) as {
       session: { refreshToken: string };
     };
@@ -64,6 +68,22 @@ describe('autenticação local de desenvolvimento', () => {
     await expect(provider.refresh(session.refreshToken)).rejects.toMatchObject({
       statusCode: 401,
     });
+  });
+
+  it('aceita o refresh token trocado dentro do intervalo de reuso', async () => {
+    // Ex.: o app recarregou no meio da renovação e não recebeu o token novo.
+    const { provider } = createLocalAuth({
+      file,
+      tokenTtlSeconds: 60,
+      refreshReuseSeconds: 10,
+    });
+    const { session } = (await provider.signUp(account)) as {
+      session: { refreshToken: string };
+    };
+
+    await provider.refresh(session.refreshToken);
+
+    await expect(provider.refresh(session.refreshToken)).resolves.toBeDefined();
   });
 
   it('mantém as contas depois de reiniciar', async () => {

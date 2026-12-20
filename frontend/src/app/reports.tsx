@@ -12,13 +12,13 @@ import { LoadingState } from '@/components/loading-state';
 import { useAuth } from '@/features/auth/auth-context';
 import { calculateInventoryIndicators } from '@/features/inventory/inventory-indicators';
 import { useStores } from '@/features/stores/store-context';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
 import type { Category } from '@/types/models';
+import { categoryService } from '@/services';
 
 const currency = (value: number) =>
   value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -72,7 +72,7 @@ export default function ReportsScreen() {
   useEffect(() => {
     if (!ownerId) return;
     let active = true;
-    mockCategoryService
+    categoryService
       .list(ownerId)
       .then((items) => {
         if (!active) return;

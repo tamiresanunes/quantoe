@@ -29,8 +29,7 @@ import {
   type StockPreferences,
 } from '@/features/stores/stock-preferences';
 import { useStores } from '@/features/stores/store-context';
-import { storeService } from '@/services';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
+import { categoryService, storeService } from '@/services';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
@@ -64,7 +63,7 @@ export default function HomeScreen() {
     if (!ownerId || !storeId) return;
     let live = true;
     Promise.all([
-      mockCategoryService.list(ownerId),
+      categoryService.list(ownerId),
       storeService.getStockPreferences(ownerId, storeId),
     ])
       .then(([nextCategories, nextPreferences]) => {

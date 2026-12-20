@@ -37,6 +37,8 @@ type Data = {
   accounts: Account[];
   /** refresh token → id do usuário */
   refreshTokens: Record<string, string>;
+  /** Tokens já trocados, aceitos até `until` (ms). */
+  retiredRefreshTokens?: Record<string, { userId: string; until: number }>;
 };
 
 export const LOCAL_ISSUER = 'http://localhost/local-auth/v1';
@@ -60,7 +62,15 @@ export function createLocalAuth(options: {
   file: string;
   /** Validade do access token em segundos (curta, para testar a renovação). */
   tokenTtlSeconds: number;
+  /**
+   * Por quantos segundos um refresh token já trocado ainda é aceito. Imita o
+   * "reuse interval" do Supabase (10 s por padrão): se o app recarregar no meio
+   * de uma renovação, a resposta com o token novo se perde e o antigo ainda
+   * precisa funcionar.
+   */
+  refreshReuseSeconds?: number;
 }): { provider: AuthProvider; verifier: TokenVerifier } {
+  const reuseMs = (options.refreshReuseSeconds ?? 10) * 1000;
   const secret = randomBytes(32).toString('hex');
   const key = new TextEncoder().encode(secret);
   const revoked = new Set<string>();
@@ -132,10 +142,23 @@ export function createLocalAuth(options: {
 
     async refresh(refreshToken) {
       const data = load();
-      const userId = data.refreshTokens[refreshToken];
+      const now = Date.now();
+      const retired = Object.fromEntries(
+        Object.entries(data.retiredRefreshTokens ?? {}).filter(
+          ([, item]) => item.until > now,
+        ),
+      );
+      const userId =
+        data.refreshTokens[refreshToken] ?? retired[refreshToken]?.userId;
       const account = data.accounts.find((item) => item.id === userId);
       if (!account) throw new UnauthorizedError('Sessão inválida ou expirada.');
-      delete data.refreshTokens[refreshToken];
+      if (data.refreshTokens[refreshToken]) {
+        delete data.refreshTokens[refreshToken];
+        if (reuseMs > 0) {
+          retired[refreshToken] = { userId: account.id, until: now + reuseMs };
+        }
+      }
+      data.retiredRefreshTokens = retired;
       save(data);
       return {
         identity: identityOf(account),
