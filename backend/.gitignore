@@ -1,3 +1,6 @@
 # Cliente Prisma gerado (recriado por `npm install` / `npm run db:generate`)
 src/generated/
 dist/
+
+# Contas do modo de autenticação local (npm run dev:local-auth)
+.local-auth.json

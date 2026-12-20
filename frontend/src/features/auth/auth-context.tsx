@@ -11,6 +11,7 @@ import type {
   UpdateProfileInput,
 } from '@/services/contracts/auth-service';
 import { authService } from '@/services';
+import { onSessionExpired } from '@/services/api/api-client';
 import type { User } from '@/types/models';
 
 interface AuthContextValue {
@@ -47,6 +48,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false;
     };
   }, []);
+
+  // Se a sessão vencer e não puder ser renovada, volta para o login.
+  useEffect(() => onSessionExpired(() => setUser(null)), []);
 
   async function signIn(email: string, password: string) {
     setUser(await authService.signIn(email, password));

@@ -21,6 +21,7 @@ import { AppFeedback } from '@/components/app-feedback';
 import { AppTextField } from '@/components/app-text-field';
 import { useAuth } from '@/features/auth/auth-context';
 import { isValidEmail } from '@/features/auth/validation';
+import { usesApi } from '@/services';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { layout, spacing } from '@/theme/spacing';
@@ -203,7 +204,9 @@ export default function RegisterScreen() {
                       : 'Toque no círculo para escolher uma imagem.'}
                   </Text>
                   <Text style={styles.optionalText}>
-                    Opcional — você pode adicionar depois
+                    {usesApi && photoUrl
+                      ? 'A foto ainda não é salva na sua conta. Em breve você poderá enviá-la.'
+                      : 'Opcional — você pode adicionar depois'}
                   </Text>
                 </View>
               </View>
