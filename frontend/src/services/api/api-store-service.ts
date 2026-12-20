@@ -253,6 +253,42 @@ export const apiStoreService: StoreService = {
     return pieces.map(toPiece);
   },
 
+  async searchPieces(_ownerId, storeId, criteria) {
+    // Sem URLSearchParams: a versão do React Native não implementa set().
+    const params: [string, string | undefined][] = [
+      ['search', criteria.search?.trim().slice(0, 100) || undefined],
+      ['categoryId', criteria.categoryId],
+      ['brandId', criteria.brandId],
+      ['condition', criteria.condition],
+      ['status', criteria.status],
+      [
+        'minPriceCents',
+        criteria.minPrice === undefined
+          ? undefined
+          : String(toCents(criteria.minPrice)),
+      ],
+      [
+        'maxPriceCents',
+        criteria.maxPrice === undefined
+          ? undefined
+          : String(toCents(criteria.maxPrice)),
+      ],
+      ['sort', criteria.sort],
+    ];
+    const query = params
+      .filter((param): param is [string, string] => !!param[1])
+      .map(
+        ([name, value]) =>
+          `${encodeURIComponent(name)}=${encodeURIComponent(value)}`,
+      )
+      .join('&');
+    const suffix = query ? `?${query}` : '';
+    const { pieces } = await apiRequest<{ pieces: PieceDto[] }>(
+      `${storePath(storeId)}/pieces${suffix}`,
+    );
+    return pieces.map(toPiece);
+  },
+
   async nextPieceCode() {
     // O código é gerado pela API no cadastro, sem reservar número antes.
     return 'Gerado ao salvar';

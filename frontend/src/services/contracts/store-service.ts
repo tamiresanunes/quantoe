@@ -59,6 +59,21 @@ export interface PricingPreview {
   suggestedPrice: number;
 }
 
+export type PieceSort = 'recent' | 'price_asc' | 'price_desc';
+
+/** Critérios da busca do estoque (RF10). Todos valem juntos. */
+export interface PieceSearch {
+  search?: string;
+  categoryId?: ID;
+  brandId?: ID;
+  condition?: PieceCondition;
+  status?: PieceStatus;
+  /** Faixa do preço final, em reais, incluindo as pontas. */
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: PieceSort;
+}
+
 export type MovePieceInput =
   | {
       direction: 'in';
@@ -76,6 +91,11 @@ export type MovePieceInput =
 export interface StoreService {
   listByOwner(ownerId: ID): Promise<Store[]>;
   listPieces(ownerId: ID, storeId: ID): Promise<StorePiece[]>;
+  searchPieces(
+    ownerId: ID,
+    storeId: ID,
+    criteria: PieceSearch,
+  ): Promise<StorePiece[]>;
   nextPieceCode(ownerId: ID): Promise<string>;
   createPiece(
     ownerId: ID,

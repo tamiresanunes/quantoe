@@ -20,9 +20,12 @@ import type {
   PricingPieceInput,
   StoreService,
 } from '@/services/contracts/store-service';
+import { searchPiecesLocally } from '@/features/inventory/piece-search';
 import { calculatePricing } from '@/features/inventory/pricing';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
 import { mockBrandService } from '@/services/mock/mock-brand-service';
+// Import circular (categorias também usam as lojas): só é lido dentro das funções.
+import { mockCategoryService } from '@/services/mock/mock-category-service';
 import type { Store, StorePiece } from '@/types/models';
 
 const stores: Store[] = mockStores.map((store) => ({ ...store }));
@@ -199,6 +202,14 @@ export const mockStoreService: StoreService = {
       ),
       ...saved,
     ].map((piece) => ({ ...piece }));
+  },
+  async searchPieces(ownerId, storeId, criteria) {
+    const [pieces, brands, categories] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockBrandService.list(ownerId),
+      mockCategoryService.list(ownerId),
+    ]);
+    return searchPiecesLocally(pieces, criteria, { brands, categories });
   },
   async nextPieceCode(ownerId) {
     await requireOwner(ownerId);

@@ -106,7 +106,7 @@ Para rodar a API, siga [backend/README.md](backend/README.md). O app continua fu
 
 ### App ligado à API
 
-Com `EXPO_PUBLIC_DATA_SOURCE=api`, o app usa a API para login, perfil, lojas, categorias, marcas, peças, precificação, movimentações e preferências de estoque. Busca e filtros do estoque, alertas, indicadores e relatórios ainda são calculados no aparelho a partir desses dados (integração nas #28 e #29).
+Com `EXPO_PUBLIC_DATA_SOURCE=api`, o app usa a API para login, perfil, lojas, categorias, marcas, peças, precificação, movimentações, preferências de estoque e para a busca e os filtros do estoque (texto, categoria, marca, conservação, status, faixa de preço e ordenação por preço). Alertas, indicadores e relatórios ainda são calculados no aparelho a partir desses dados (integração na #29); por isso os atalhos "Com alerta", "Estoque baixo" e "Esgotadas" do estoque são aplicados no aparelho, sobre o resultado da busca.
 
 Diferenças em relação aos dados simulados:
 
