@@ -24,6 +24,12 @@ import type {
   CategoriesRepository,
   CategoryRecord,
 } from '../../src/modules/categories/categories.repository.js';
+import {
+  formatPieceCode,
+  type PieceRecord,
+  type PiecesRepository,
+  type StockMovementRecord,
+} from '../../src/modules/pieces/pieces.repository.js';
 import type {
   StoreRecord,
   StoresRepository,
@@ -381,6 +387,78 @@ export function createInMemoryBrandsRepository(): BrandsRepository & {
   };
 }
 
+/** Repositório de peças em memória, com a mesma numeração de códigos por usuário. */
+export function createInMemoryPiecesRepository(): PiecesRepository & {
+  rows: Map<string, PieceRecord>;
+  movements: Map<string, StockMovementRecord[]>;
+} {
+  const rows = new Map<string, PieceRecord>();
+  const movements = new Map<string, StockMovementRecord[]>();
+  const sequences = new Map<string, number>();
+  let clock = Date.UTC(2026, 0, 1);
+  const tick = () => new Date((clock += 1000));
+
+  return {
+    rows,
+    movements,
+    async listByStore(storeId) {
+      return [...rows.values()]
+        .filter((row) => row.storeId === storeId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    },
+    async findById(id) {
+      const row = rows.get(id);
+      return row ? { ...row } : null;
+    },
+    async listMovements(pieceId) {
+      return [...(movements.get(pieceId) ?? [])];
+    },
+    async create(ownerId, data) {
+      const sequence = (sequences.get(ownerId) ?? 0) + 1;
+      sequences.set(ownerId, sequence);
+      const now = tick();
+      const row: PieceRecord = {
+        ...data,
+        id: randomUUID(),
+        code: formatPieceCode(sequence),
+        suggestedPriceCents: null,
+        finalPriceCents: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      rows.set(row.id, row);
+      return { ...row };
+    },
+    async update(id, data) {
+      const current = rows.get(id);
+      if (!current) throw new Error(`Peça ${id} não existe`);
+      const next = { ...current, ...data, updatedAt: tick() };
+      rows.set(id, next);
+      return { ...next };
+    },
+    async delete(id) {
+      rows.delete(id);
+      movements.delete(id);
+    },
+    async applyMovement(pieceId, expectedQuantity, next, movement) {
+      const current = rows.get(pieceId);
+      if (!current || current.quantity !== expectedQuantity) return null;
+      const updated = { ...current, ...next, updatedAt: tick() };
+      rows.set(pieceId, updated);
+      movements.set(pieceId, [
+        ...(movements.get(pieceId) ?? []),
+        {
+          ...movement,
+          id: randomUUID(),
+          balanceAfter: next.quantity,
+          createdAt: tick(),
+        },
+      ]);
+      return { ...updated };
+    },
+  };
+}
+
 /** Cadastra um usuário pela API e devolve o perfil e o cabeçalho de autorização. */
 export async function registerUser(
   app: FastifyInstance,
@@ -408,6 +486,7 @@ export type TestContext = {
   stores: ReturnType<typeof createInMemoryStoresRepository>;
   categories: ReturnType<typeof createInMemoryCategoriesRepository>;
   brands: ReturnType<typeof createInMemoryBrandsRepository>;
+  pieces: ReturnType<typeof createInMemoryPiecesRepository>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
@@ -419,6 +498,7 @@ export async function buildTestApp(
   const stores = createInMemoryStoresRepository();
   const categories = createInMemoryCategoriesRepository();
   const brands = createInMemoryBrandsRepository();
+  const pieces = createInMemoryPiecesRepository();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -428,7 +508,7 @@ export async function buildTestApp(
         jwtSecret: TEST_JWT_SECRET,
       }),
     },
-    repositories: { users, stores, categories, brands },
+    repositories: { users, stores, categories, brands, pieces },
   });
-  return { app, auth, users, stores, categories, brands };
+  return { app, auth, users, stores, categories, brands, pieces };
 }

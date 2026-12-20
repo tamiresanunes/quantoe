@@ -33,6 +33,12 @@ import {
 } from './modules/categories/categories.repository.js';
 import { categoriesRoutes } from './modules/categories/categories.routes.js';
 import { createCategoriesService } from './modules/categories/categories.service.js';
+import {
+  createPrismaPiecesRepository,
+  type PiecesRepository,
+} from './modules/pieces/pieces.repository.js';
+import { piecesRoutes } from './modules/pieces/pieces.routes.js';
+import { createPiecesService } from './modules/pieces/pieces.service.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -54,6 +60,7 @@ export type BuildAppOptions = {
     stores?: StoresRepository;
     categories?: CategoriesRepository;
     brands?: BrandsRepository;
+    pieces?: PiecesRepository;
   };
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
@@ -96,12 +103,20 @@ export async function buildApp(
     repositories.stores ?? createPrismaStoresRepository(options.prisma),
   );
 
+  const piecesService = createPiecesService({
+    pieces: repositories.pieces ?? createPrismaPiecesRepository(options.prisma),
+    stores: storesService,
+    categories: categoriesService,
+    brands: brandsService,
+  });
+
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));
   await app.register(usersRoutes(authService));
   await app.register(storesRoutes(storesService, authService));
   await app.register(categoriesRoutes(categoriesService, authService));
   await app.register(brandsRoutes(brandsService, authService));
+  await app.register(piecesRoutes(piecesService));
 
   return app;
 }
