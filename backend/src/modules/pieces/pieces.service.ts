@@ -22,6 +22,7 @@ import type {
 } from './pieces.repository.js';
 import type {
   CreatePieceBody,
+  ListPiecesQuery,
   MovementBody,
   PricingPreviewBody,
   UpdatePieceBody,
@@ -182,9 +183,24 @@ export function createPiecesService({
   return {
     getOwnedPiece,
 
-    async list(ownerId: string, storeId: string): Promise<PieceDto[]> {
+    /** Peças da loja, com os filtros do estoque (RF10) aplicados juntos. */
+    async list(
+      ownerId: string,
+      storeId: string,
+      query: Partial<ListPiecesQuery> = {},
+    ): Promise<PieceDto[]> {
       await stores.getOwnedStore(ownerId, storeId);
-      return (await pieces.listByStore(storeId)).map(toDto);
+      const found = await pieces.listByStore(storeId, {
+        search: query.search || undefined,
+        categoryIds: query.categoryId,
+        brandIds: query.brandId,
+        conditions: query.condition,
+        statuses: query.status,
+        minPriceCents: query.minPriceCents,
+        maxPriceCents: query.maxPriceCents,
+        sort: query.sort,
+      });
+      return found.map(toDto);
     },
 
     async get(

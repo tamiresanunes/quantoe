@@ -5,6 +5,7 @@ import { requireAuth } from '../../plugins/authenticate.js';
 import {
   createPieceBodySchema,
   finalPriceBodySchema,
+  listPiecesQuerySchema,
   movementBodySchema,
   pieceParamsSchema,
   storeParamsSchema,
@@ -13,7 +14,7 @@ import {
 } from './pieces.schemas.js';
 import type { PiecesService } from './pieces.service.js';
 
-/** Peças de uma loja do usuário logado (RF06). */
+/** Peças de uma loja do usuário logado (RF06), com busca e filtros (RF10). */
 export function piecesRoutes(pieces: PiecesService) {
   return async function (app: FastifyInstance): Promise<void> {
     app.addHook('preHandler', app.authenticate);
@@ -21,7 +22,8 @@ export function piecesRoutes(pieces: PiecesService) {
     app.get('/stores/:storeId/pieces', async (request) => {
       const { identity } = requireAuth(request);
       const { storeId } = parseInput(storeParamsSchema, request.params);
-      return { pieces: await pieces.list(identity.id, storeId) };
+      const query = parseInput(listPiecesQuerySchema, request.query);
+      return { pieces: await pieces.list(identity.id, storeId, query) };
     });
 
     app.post('/stores/:storeId/pieces', async (request, reply) => {
