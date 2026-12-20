@@ -580,7 +580,11 @@ export type TestContext = {
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
 export async function buildTestApp(
-  options: { prisma?: PrismaClient; today?: () => string } = {},
+  options: {
+    prisma?: PrismaClient;
+    today?: () => string;
+    corsOrigins?: string[];
+  } = {},
 ): Promise<TestContext> {
   const auth = createFakeAuthProvider();
   const users = createInMemoryUsersRepository();
@@ -603,6 +607,7 @@ export async function buildTestApp(
     },
     repositories: { users, stores, categories, brands, pieces, preferences },
     ...(options.today ? { today: options.today } : {}),
+    ...(options.corsOrigins ? { corsOrigins: options.corsOrigins } : {}),
   });
   return { app, auth, users, stores, categories, brands, pieces, preferences };
 }

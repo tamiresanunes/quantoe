@@ -95,6 +95,9 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: options.corsOrigins?.length ? options.corsOrigins : false,
+    // O padrão do @fastify/cors libera só GET, HEAD e POST: sem isto, o app
+    // no navegador não consegue editar, mudar status nem excluir.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
 
   const repositories = options.repositories ?? {};
