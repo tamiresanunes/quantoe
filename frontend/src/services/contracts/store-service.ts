@@ -59,6 +59,40 @@ export interface PricingPreview {
   suggestedPrice: number;
 }
 
+export type PieceStockAlert = { alert: 'low' | 'exhausted'; minimum: number };
+
+/** Alertas da loja (RF08, RF09) calculados com as preferências salvas. */
+export interface StoreAlerts {
+  /** Limite de dias para peça parada, das preferências da loja. */
+  idleDays: number;
+  idlePieces: { piece: StorePiece; days: number; limit: number }[];
+  lowCategories: {
+    category: { id: ID; name: string };
+    quantity: number;
+    minimum: number;
+  }[];
+  /** Alerta de estoque de cada peça, pelo id; peças sem alerta ficam de fora. */
+  pieceStock: Record<ID, PieceStockAlert>;
+}
+
+export type CategoryIndicator = {
+  id: string;
+  name: string;
+  quantity: number;
+  potentialSale: number;
+};
+
+/** Indicadores do estoque ativo (RF11), em reais. */
+export interface InventoryIndicators {
+  totalPieces: number;
+  listingCount: number;
+  invested: number;
+  potentialSale: number;
+  potentialProfit: number;
+  pricedPieces: number;
+  byCategory: CategoryIndicator[];
+}
+
 export type PieceSort = 'recent' | 'price_asc' | 'price_desc';
 
 /** Critérios da busca do estoque (RF10). Todos valem juntos. */
@@ -145,6 +179,8 @@ export interface StoreService {
   remove(ownerId: ID, storeId: ID): Promise<void>;
   setActive(ownerId: ID, storeId: ID): Promise<Store>;
   getStockPreferences(ownerId: ID, storeId: ID): Promise<StockPreferences>;
+  getAlerts(ownerId: ID, storeId: ID): Promise<StoreAlerts>;
+  getIndicators(ownerId: ID, storeId: ID): Promise<InventoryIndicators>;
   saveStockPreferences(
     ownerId: ID,
     storeId: ID,

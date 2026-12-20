@@ -407,6 +407,51 @@ export const apiStoreService: StoreService = {
     };
   },
 
+  async getAlerts(_ownerId, storeId) {
+    const { alerts } = await apiRequest<{ alerts: AlertsDto }>(
+      `${storePath(storeId)}/alerts`,
+    );
+    return {
+      idleDays: alerts.settings.idleDays,
+      idlePieces: alerts.idlePieces.map((item) => ({
+        piece: toPiece(item.piece),
+        days: item.daysInStock,
+        limit: item.limit,
+      })),
+      lowCategories: alerts.lowCategories.map((item) => ({
+        category: { id: item.categoryId, name: item.name },
+        quantity: item.quantity,
+        minimum: item.minimum,
+      })),
+      pieceStock: Object.fromEntries(
+        alerts.pieceStock.map((item) => [
+          item.pieceId,
+          { alert: item.alert, minimum: item.minimum },
+        ]),
+      ),
+    };
+  },
+
+  async getIndicators(_ownerId, storeId) {
+    const { indicators } = await apiRequest<{ indicators: IndicatorsDto }>(
+      `${storePath(storeId)}/indicators`,
+    );
+    return {
+      totalPieces: indicators.totalPieces,
+      listingCount: indicators.listingCount,
+      invested: fromCents(indicators.investedCents),
+      potentialSale: fromCents(indicators.potentialSaleCents),
+      potentialProfit: fromCents(indicators.potentialProfitCents),
+      pricedPieces: indicators.pricedPieces,
+      byCategory: indicators.byCategory.map((item) => ({
+        id: item.categoryId,
+        name: item.name,
+        quantity: item.quantity,
+        potentialSale: fromCents(item.potentialSaleCents),
+      })),
+    };
+  },
+
   async getStockPreferences(_ownerId, storeId) {
     const { preferences } = await apiRequest<{ preferences: PreferencesDto }>(
       `${storePath(storeId)}/preferences`,
@@ -443,6 +488,37 @@ export const apiStoreService: StoreService = {
     });
     return toStockPreferences(saved);
   },
+};
+
+type AlertsDto = {
+  settings: { idleDays: number };
+  idlePieces: { piece: PieceDto; daysInStock: number; limit: number }[];
+  lowCategories: {
+    categoryId: string;
+    name: string;
+    quantity: number;
+    minimum: number;
+  }[];
+  pieceStock: {
+    pieceId: string;
+    alert: 'low' | 'exhausted';
+    minimum: number;
+  }[];
+};
+
+type IndicatorsDto = {
+  totalPieces: number;
+  listingCount: number;
+  investedCents: number;
+  potentialSaleCents: number;
+  potentialProfitCents: number;
+  pricedPieces: number;
+  byCategory: {
+    categoryId: string;
+    name: string;
+    quantity: number;
+    potentialSaleCents: number;
+  }[];
 };
 
 function toStockPreferences(dto: PreferencesDto): StockPreferences {

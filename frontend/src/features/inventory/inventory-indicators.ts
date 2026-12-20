@@ -1,16 +1,13 @@
+import type {
+  CategoryIndicator,
+  InventoryIndicators,
+} from '@/services/contracts/store-service';
 import type { Category, StorePiece } from '@/types/models';
-
-export type CategoryIndicator = {
-  id: string;
-  name: string;
-  quantity: number;
-  potentialSale: number;
-};
 
 export function calculateInventoryIndicators(
   pieces: readonly StorePiece[],
   categories: readonly Category[],
-) {
+): InventoryIndicators {
   const active = pieces.filter(
     (piece) =>
       piece.status !== 'sold' &&

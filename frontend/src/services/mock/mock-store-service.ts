@@ -18,9 +18,16 @@ import type {
   CreateStoreInput,
   MovePieceInput,
   PricingPieceInput,
+  StoreAlerts,
   StoreService,
 } from '@/services/contracts/store-service';
+import { inventoryAlerts } from '@/features/inventory/inventory-alerts';
+import { calculateInventoryIndicators } from '@/features/inventory/inventory-indicators';
 import { searchPiecesLocally } from '@/features/inventory/piece-search';
+import {
+  minimumStockForPiece,
+  stockAlertForPiece,
+} from '@/features/inventory/stock-alerts';
 import { calculatePricing } from '@/features/inventory/pricing';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
 import { mockBrandService } from '@/services/mock/mock-brand-service';
@@ -540,6 +547,40 @@ export const mockStoreService: StoreService = {
     if (!isValidStockPreferences(parsed))
       throw new Error('As preferências salvas estão inválidas.');
     return clonePreferences(parsed);
+  },
+  async getAlerts(ownerId, storeId) {
+    const [pieces, categories, preferences] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockCategoryService.list(ownerId),
+      mockStoreService.getStockPreferences(ownerId, storeId),
+    ]);
+    const { idlePieces, lowCategories } = inventoryAlerts(
+      pieces,
+      categories,
+      preferences,
+    );
+    const pieceStock: StoreAlerts['pieceStock'] = {};
+    for (const piece of pieces) {
+      const alert = stockAlertForPiece(piece, categories, preferences);
+      if (alert)
+        pieceStock[piece.id] = {
+          alert,
+          minimum: minimumStockForPiece(piece, categories, preferences),
+        };
+    }
+    return {
+      idleDays: preferences.idleDays,
+      idlePieces,
+      lowCategories,
+      pieceStock,
+    };
+  },
+  async getIndicators(ownerId, storeId) {
+    const [pieces, categories] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockCategoryService.list(ownerId),
+    ]);
+    return calculateInventoryIndicators(pieces, categories);
   },
   async saveStockPreferences(ownerId, storeId, preferences) {
     await requireOwner(ownerId);
