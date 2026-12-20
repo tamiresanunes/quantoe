@@ -28,9 +28,7 @@ import {
   defaultStockPreferences,
   type StockPreferences,
 } from '@/features/stores/stock-preferences';
-import { storeService } from '@/services';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
+import { brandService, categoryService, storeService } from '@/services';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
@@ -144,8 +142,8 @@ function InventoryContent({
     if (!ownerId || !storeId) return;
     let active = true;
     Promise.all([
-      mockCategoryService.list(ownerId),
-      mockBrandService.list(ownerId),
+      categoryService.list(ownerId),
+      brandService.list(ownerId),
       storeService.getStockPreferences(ownerId, storeId),
     ])
       .then(([nextCategories, nextBrands, nextPreferences]) => {
