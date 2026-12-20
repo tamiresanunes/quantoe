@@ -183,7 +183,7 @@ Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outr
 
 | Rota | O que faz |
 | --- | --- |
-| `GET /stores/:storeId/pieces` | Lista as peças da loja, mais recentes primeiro. Filtros chegam na #22. |
+| `GET /stores/:storeId/pieces` | Lista as peças da loja, com busca e filtros (veja Consulta e filtros). |
 | `POST /stores/:storeId/pieces` | Cadastra uma peça. `201 { piece }`. |
 | `GET /stores/:storeId/pieces/:pieceId` | Detalhes, com o histórico de movimentações (`movements`). |
 | `PATCH /stores/:storeId/pieces/:pieceId` | Edita os dados da peça (qualquer campo do cadastro, menos quantidade). |
@@ -260,6 +260,28 @@ Quando cada preço muda:
 | Edição de outros campos | Não muda | Não muda |
 | `PUT .../price` | Atualizado | O valor enviado |
 | Classificação de uma marca personalizada muda | Recalculado nas peças não vendidas da marca | Não muda |
+
+## Consulta e filtros do estoque (RF10)
+
+`GET /stores/:storeId/pieces` aceita estes parâmetros, todos opcionais:
+
+| Parâmetro | Filtra por |
+| --- | --- |
+| `search` | Texto no nome, no código (`QE-0001`), na marca ou na categoria. Sem diferenciar acentos e maiúsculas. Até 100 caracteres. |
+| `categoryId` | Categoria. |
+| `brandId` | Marca. |
+| `condition` | Estado de conservação (`new_with_tag`, `excellent`, `very_good`, `good`, `fair`). |
+| `status` | Status (`available`, `reserved`, `clearance`, `sold`). |
+| `minPriceCents`, `maxPriceCents` | Faixa do **preço final**, em centavos, incluindo as pontas. Peças sem preço final ficam de fora quando a faixa é usada. |
+| `sort` | `recent` (padrão, mais recentes primeiro), `price_asc` ou `price_desc` (peças sem preço final por último). |
+
+- Critérios diferentes valem juntos (E): `?categoryId=...&status=available` traz só as peças livres daquela categoria.
+- Um critério aceita vários valores (OU), repetindo o parâmetro (`?status=available&status=reserved`) ou separando por vírgula (`?status=available,reserved`), até 50.
+- Valor desconhecido, id fora do formato, preço que não é inteiro e mínimo maior que o máximo respondem `400`, com o nome do parâmetro em `field`.
+- A consulta sempre fica restrita à loja da rota, que precisa ser do usuário (`404` se não for). Filtrar pela categoria de outra pessoa só não encontra nada.
+- A busca usa a coluna `pieces.normalized_name`, gravada a cada cadastro ou edição. A migration `20261221000000_add_piece_search` preenche as peças existentes sem tirar acentos; eles saem na próxima edição da peça.
+- Os curingas `%` e `_` da busca são tratados como texto.
+- Os filtros de alertas do app (paradas, baixo estoque) ficam para a #23.
 
 ## Padrões
 

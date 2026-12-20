@@ -179,6 +179,8 @@ model Piece {
   /// Código sequencial exibido no app, único por loja.
   code                  String
   name                  String
+  /// Nome sem acentos e em minúsculas, para a busca do estoque.
+  normalizedName        String         @default("") @map("normalized_name")
   size                  String?
   photoUrl              String?        @map("photo_url")
   condition             PieceCondition
@@ -207,6 +209,7 @@ model Piece {
   @@index([storeId, status])
   @@index([storeId, categoryId])
   @@index([storeId, brandId])
+  @@index([storeId, finalPriceCents])
   @@map("pieces")
 }
 
