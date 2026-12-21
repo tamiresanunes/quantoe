@@ -137,6 +137,8 @@ A sessão guarda só o refresh token: no celular, no armazenamento seguro do sis
 
 - [Convenções de desenvolvimento](docs/CONVENTIONS.md): TypeScript, organização, Git, testes e segurança.
 - [Modelos e dados simulados](docs/MOCK_DATA.md): contratos, fixtures, precificação e serviços mockados.
+- [Testes de ponta a ponta](docs/TESTES_E2E.md): jornadas validadas na versão 1.0.0 e como repetir.
+- [Build da versão inicial](docs/RELEASE.md): perfis do EAS (`demo` com dados simulados e `api`) e como gerar o APK.
 
 ## Decisões ainda sujeitas a validação
 

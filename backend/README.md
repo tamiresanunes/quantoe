@@ -388,6 +388,12 @@ Os serviços lançam as classes de `src/lib/errors.ts` (`ValidationError` 400, `
 TEST_DATABASE_URL="<url do banco local>" npm test
 ```
 
+**Jornadas de ponta a ponta.** `test/journeys.e2e.int.test.ts` percorre a API inteira na ordem de uso do app, com o PostgreSQL real e a autenticação local: cadastro, login e renovação de sessão; lojas; categorias, marcas e peças; precificação e preço manual; edição, status, movimentações e filtros; alertas, preferências e indicadores; isolamento entre duas usuárias; logout. Os dados criados são apagados ao final. Precisa das migrations e do seed (`npm run db:seed`, para as marcas do sistema):
+
+```bash
+TEST_DATABASE_URL="<url do banco local>" npm run test:e2e
+```
+
 ## Decisões do schema inicial
 
 - **Dinheiro em centavos** (`Int`): `acquisitionPriceCents`, `suggestedPriceCents`, `finalPriceCents`.

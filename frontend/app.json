@@ -13,7 +13,7 @@
         "foregroundImage": "./assets/images/app-icon.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.quantoe"
+      "package": "com.quantoe.app"
     },
     "web": {
       "output": "server",
