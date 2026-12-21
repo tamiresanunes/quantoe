@@ -43,7 +43,9 @@ import type {
   PieceCondition,
   PieceStatus,
   PieceStyle,
+  StorePiece,
 } from '@/types/models';
+import { ImageUploadError } from '@/services/image-upload-error';
 
 const statuses: { value: PieceStatus; label: string }[] = [
   { value: 'available', label: 'Livre' },
@@ -329,13 +331,31 @@ export default function NewPieceScreen() {
         notes: notes.trim(),
         status,
       };
-      const piece = editId
-        ? await updatePiece(editId, input)
-        : await createPiece(input);
+      let piece: StorePiece;
+      let photoFailed = false;
+      try {
+        piece = editId
+          ? await updatePiece(editId, input)
+          : await createPiece(input);
+      } catch (cause) {
+        // A peça foi salva; só a foto falhou. O detalhe avisa sobre ela.
+        if (!(cause instanceof ImageUploadError)) throw cause;
+        piece = cause.saved as StorePiece;
+        photoFailed = true;
+      }
       savedRef.current = true;
       await pendingDraftWrites.current.catch(() => undefined);
       if (draftKey) await removePieceDraft(draftKey).catch(() => undefined);
-      if (thenPrice)
+      if (photoFailed)
+        router.replace({
+          pathname: '/inventory/detail',
+          params: {
+            pieceId: piece.id,
+            saved: editId ? 'updated' : 'created',
+            photoFailed: '1',
+          },
+        });
+      else if (thenPrice)
         router.replace({
           pathname: '/inventory/price',
           params: { pieceId: piece.id },

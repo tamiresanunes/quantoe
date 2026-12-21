@@ -21,7 +21,7 @@ import { AppFeedback } from '@/components/app-feedback';
 import { AppTextField } from '@/components/app-text-field';
 import { useAuth } from '@/features/auth/auth-context';
 import { isValidEmail } from '@/features/auth/validation';
-import { usesApi } from '@/services';
+import { ImageUploadError } from '@/services/image-upload-error';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { layout, spacing } from '@/theme/spacing';
@@ -106,6 +106,14 @@ export default function RegisterScreen() {
       });
       router.replace('/stores/create');
     } catch (cause) {
+      if (cause instanceof ImageUploadError) {
+        // A conta foi criada; só a foto ficou para depois.
+        router.replace({
+          pathname: '/stores/create',
+          params: { photoFailed: '1' },
+        });
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -204,9 +212,7 @@ export default function RegisterScreen() {
                       : 'Toque no círculo para escolher uma imagem.'}
                   </Text>
                   <Text style={styles.optionalText}>
-                    {usesApi && photoUrl
-                      ? 'A foto ainda não é salva na sua conta. Em breve você poderá enviá-la.'
-                      : 'Opcional — você pode adicionar depois'}
+                    Opcional — você pode adicionar depois
                   </Text>
                 </View>
               </View>

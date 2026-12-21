@@ -78,9 +78,10 @@ function missingFields(
 }
 
 export default function PieceDetailScreen() {
-  const { pieceId, saved, priced, moved } = useLocalSearchParams<{
+  const { pieceId, saved, priced, moved, photoFailed } = useLocalSearchParams<{
     pieceId?: string;
     saved?: string;
+    photoFailed?: string;
     priced?: string;
     moved?: string;
   }>();
@@ -206,7 +207,19 @@ export default function PieceDetailScreen() {
             />
           ) : (
             <>
-              {notice ? (
+              {notice && photoFailed === '1' ? (
+                <AppFeedback
+                  compact
+                  variant="error"
+                  title={
+                    saved === 'updated'
+                      ? 'Peça atualizada, mas a foto não foi enviada'
+                      : 'Peça cadastrada, mas a foto não foi enviada'
+                  }
+                  message="Edite a peça para tentar enviar a foto de novo."
+                  onDismiss={() => setNotice(false)}
+                />
+              ) : notice ? (
                 <AppFeedback
                   compact
                   variant="success"
