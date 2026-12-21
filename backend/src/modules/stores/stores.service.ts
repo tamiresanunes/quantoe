@@ -92,7 +92,7 @@ export function createStoresService(
         ...(input.city !== undefined ? { city: input.city } : {}),
       });
       if (current.logoUrl !== updated.logoUrl) {
-        await images?.discard([current.logoUrl]);
+        await images?.discard(ownerId, [current.logoUrl]);
       }
       return toDto(updated);
     },
@@ -104,7 +104,7 @@ export function createStoresService(
         ? ((await listPiecePhotos?.(storeId)) ?? [])
         : [];
       await stores.delete(storeId);
-      await images?.discard([store.logoUrl, ...piecePhotos]);
+      await images?.discard(ownerId, [store.logoUrl, ...piecePhotos]);
     },
   };
 }

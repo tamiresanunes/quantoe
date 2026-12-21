@@ -296,7 +296,7 @@ export function createPiecesService({
           : {}),
       });
       if (current.photoUrl !== piece.photoUrl) {
-        await images?.discard([current.photoUrl]);
+        await images?.discard(ownerId, [current.photoUrl]);
       }
       return pieceToDto(piece);
     },
@@ -440,7 +440,7 @@ export function createPiecesService({
     ): Promise<void> {
       const piece = await getOwnedPiece(ownerId, storeId, pieceId);
       await pieces.delete(pieceId);
-      await images?.discard([piece.photoUrl]);
+      await images?.discard(ownerId, [piece.photoUrl]);
     },
   };
 }

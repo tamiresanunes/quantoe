@@ -79,16 +79,25 @@ export function createImagesService(deps: {
       });
     },
 
+    /** Indica se a URL é de uma imagem guardada pelo próprio app. */
+    isManaged(url: string): boolean {
+      return storage.locate(url) !== null;
+    },
+
     /**
      * Apaga imagens que deixaram de ser usadas (trocadas ou de registros
-     * excluídos). Links externos são ignorados. Uma falha aqui não desfaz a
+     * excluídos). Só apaga arquivos da pasta do próprio dono: links externos
+     * e imagens de outra pessoa são ignorados. Uma falha aqui não desfaz a
      * operação da usuária: só fica registrada no log.
      */
-    async discard(urls: (string | null | undefined)[]): Promise<void> {
+    async discard(
+      ownerId: string,
+      urls: (string | null | undefined)[],
+    ): Promise<void> {
       const byBucket = new Map<ImageBucket, string[]>();
       for (const url of urls) {
         const location = url ? storage.locate(url) : null;
-        if (!location) continue;
+        if (!location?.path.startsWith(`${ownerId}/`)) continue;
         byBucket.set(location.bucket, [
           ...(byBucket.get(location.bucket) ?? []),
           location.path,

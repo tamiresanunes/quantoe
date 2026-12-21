@@ -154,7 +154,7 @@ export function createAuthService({
           ...(emailChanged ? { email: input.email } : {}),
         });
         if (current.photoUrl !== updated.photoUrl) {
-          await images?.discard([current.photoUrl]);
+          await images?.discard(current.id, [current.photoUrl]);
         }
         return updated;
       } catch (error) {
