@@ -4,3 +4,5 @@ dist/
 
 # Contas do modo de autenticação local (npm run dev:local-auth)
 .local-auth.json
+# Imagens gravadas pela API local (npm run dev:local-auth)
+.local-storage/

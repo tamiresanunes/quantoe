@@ -8,6 +8,7 @@ import { UUID_PATTERN } from '../../lib/text.js';
 import type { BrandRecord } from '../brands/brands.repository.js';
 import type { BrandsService } from '../brands/brands.service.js';
 import type { CategoriesService } from '../categories/categories.service.js';
+import type { ImageDiscarder } from '../images/images.service.js';
 import {
   calculatePricing,
   finalAppreciationPercent,
@@ -87,6 +88,8 @@ export type PiecesServiceDeps = {
   stores: StoresService;
   categories: CategoriesService;
   brands: BrandsService;
+  /** Apaga do Storage a foto substituída e a de peças excluídas. */
+  images?: ImageDiscarder;
 };
 
 export function createPiecesService({
@@ -94,6 +97,7 @@ export function createPiecesService({
   stores,
   categories,
   brands,
+  images,
 }: PiecesServiceDeps) {
   /**
    * Peça da loja informada, que precisa ser do usuário. Peça de outra loja,
@@ -291,6 +295,9 @@ export function createPiecesService({
           ? { acquisitionDate: civilDateToDate(acquisitionDate) }
           : {}),
       });
+      if (current.photoUrl !== piece.photoUrl) {
+        await images?.discard([current.photoUrl]);
+      }
       return pieceToDto(piece);
     },
 
@@ -431,8 +438,9 @@ export function createPiecesService({
       storeId: string,
       pieceId: string,
     ): Promise<void> {
-      await getOwnedPiece(ownerId, storeId, pieceId);
+      const piece = await getOwnedPiece(ownerId, storeId, pieceId);
       await pieces.delete(pieceId);
+      await images?.discard([piece.photoUrl]);
     },
   };
 }

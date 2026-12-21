@@ -5,6 +5,7 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../../lib/errors.js';
+import type { ImageDiscarder } from '../images/images.service.js';
 import type {
   UserProfile,
   UsersRepository,
@@ -25,6 +26,8 @@ export type AuthServiceDeps = {
   logger: FastifyBaseLogger;
   /** Chamado depois que um perfil novo é salvo (ex.: criar as categorias padrão). */
   onProfileCreated?: (userId: string) => Promise<void>;
+  /** Apaga do Storage a foto substituída ou removida. */
+  images?: ImageDiscarder;
 };
 
 export function createAuthService({
@@ -32,6 +35,7 @@ export function createAuthService({
   users,
   logger,
   onProfileCreated,
+  images,
 }: AuthServiceDeps) {
   /** Uma falha aqui não desfaz o cadastro: o perfil já existe e pode ser usado. */
   async function afterProfileCreated(userId: string): Promise<void> {
@@ -144,11 +148,15 @@ export function createAuthService({
       }
 
       try {
-        return await users.update(current.id, {
+        const updated = await users.update(current.id, {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.photoUrl !== undefined ? { photoUrl: input.photoUrl } : {}),
           ...(emailChanged ? { email: input.email } : {}),
         });
+        if (current.photoUrl !== updated.photoUrl) {
+          await images?.discard([current.photoUrl]);
+        }
+        return updated;
       } catch (error) {
         if (emailChanged) {
           // Mantém o e-mail do provedor igual ao do perfil.
