@@ -26,6 +26,7 @@ import type { Brand } from '@/features/brands/brand-types';
 import { conditions, stylesList } from '@/features/inventory/piece-attributes';
 import {
   pieceDraftKey,
+  pieceFingerprint,
   readPieceDraft,
   removePieceDraft,
   savePieceDraft,
@@ -125,15 +126,26 @@ export default function NewPieceScreen() {
   const [readyDraftKey, setReadyDraftKey] = useState<string | null>(null);
   const pendingDraftWrites = useRef<Promise<void>>(Promise.resolve());
   const savedRef = useRef(false);
+  /** Retrato da peça em edição quando o formulário foi preenchido. */
+  const draftBaseRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!draftKey) return;
     let live = true;
     savedRef.current = false;
     readPieceDraft(draftKey)
-      .then((draft) => {
+      .then((saved) => {
         if (!live) return;
         const previous = editId ? editingPiece : undefined;
+        const base = previous ? pieceFingerprint(previous) : undefined;
+        draftBaseRef.current = base;
+        // Na edição, o rascunho só vale se a peça não mudou desde então:
+        // senão voltaria quantidade, preço ou status antigos.
+        const draft = !editId
+          ? saved
+          : base && saved?.base === base
+            ? saved
+            : null;
         setPhotoUri(draft?.photoUri ?? previous?.photoUri ?? null);
         setName(draft?.name ?? previous?.name ?? '');
         setSize(draft?.size ?? previous?.size ?? '');
@@ -191,6 +203,7 @@ export default function NewPieceScreen() {
       collection,
       notes,
       status,
+      ...(draftBaseRef.current ? { base: draftBaseRef.current } : {}),
     };
     pendingDraftWrites.current = pendingDraftWrites.current
       .catch(() => undefined)

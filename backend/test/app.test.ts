@@ -4,6 +4,10 @@ import { z } from 'zod';
 
 import { NotFoundError } from '../src/lib/errors.js';
 import { parseInput } from '../src/lib/validation.js';
+import {
+  AUTH_RATE_LIMITS,
+  TOO_MANY_REQUESTS_MESSAGE,
+} from '../src/plugins/rate-limit.js';
 import { buildTestApp, fakePrisma } from './support/fakes.js';
 
 let app: FastifyInstance | undefined;
@@ -165,5 +169,31 @@ describe('CORS', () => {
     });
 
     expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
+
+describe('limite de requisições', () => {
+  it('bloqueia tentativas demais de login com 429 em português', async () => {
+    const ctx = await buildTestApp();
+    const attempt = () =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: 'ninguem@example.com', password: 'senha-errada' },
+      });
+
+    for (let i = 0; i < AUTH_RATE_LIMITS.login.max; i += 1) {
+      expect((await attempt()).statusCode).toBe(401);
+    }
+    const blocked = await attempt();
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toEqual({
+      error: { code: 'TOO_MANY_REQUESTS', message: TOO_MANY_REQUESTS_MESSAGE },
+    });
+
+    // Outras rotas seguem o limite geral, bem maior.
+    const health = await ctx.app.inject({ method: 'GET', url: '/health' });
+    expect(health.statusCode).not.toBe(429);
+    await ctx.app.close();
   });
 });

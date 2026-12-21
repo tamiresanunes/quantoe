@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { MAX_IMAGE_BYTES } from '../src/modules/images/image-storage.js';
-import { detectImageType } from '../src/modules/images/images.service.js';
+import {
+  createImagesService,
+  detectImageType,
+} from '../src/modules/images/images.service.js';
 import {
   TEST_STORAGE_URL,
   buildTestApp,
+  createInMemoryImageStorage,
   registerUser,
   type TestContext,
 } from './support/fakes.js';
@@ -389,5 +393,82 @@ describe('fotos das peças', () => {
     });
     expect(response.statusCode).toBe(204);
     expect(stored()).toEqual([]);
+  });
+});
+
+describe('imagens de outra pessoa', () => {
+  it('não aceita URL do Storage no JSON, nem a de outra pessoa', async () => {
+    const uploaded = await send('PUT', '/me/photo', ana.headers, PNG);
+    const anaPhoto = uploaded.json().user.photoUrl as string;
+
+    const store = await ctx.app.inject({
+      method: 'POST',
+      url: '/stores',
+      headers: bruna.headers,
+      payload: { name: 'Da Bruna', state: 'RJ', city: 'Niterói' },
+    });
+    expect(store.statusCode).toBe(201);
+    const storeId = store.json().store.id as string;
+
+    for (const request of [
+      {
+        method: 'PATCH' as const,
+        url: `/stores/${storeId}`,
+        payload: { logoUrl: anaPhoto },
+      },
+      { method: 'PATCH' as const, url: '/me', payload: { photoUrl: anaPhoto } },
+      {
+        method: 'POST' as const,
+        url: '/stores',
+        payload: {
+          name: 'Outra',
+          state: 'RJ',
+          city: 'Niterói',
+          logoUrl: anaPhoto,
+        },
+      },
+    ]) {
+      const response = await ctx.app.inject({
+        ...request,
+        headers: bruna.headers,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.details[0].field).toMatch(/Url$/);
+    }
+
+    const ownUrl = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/me',
+      headers: ana.headers,
+      payload: { photoUrl: anaPhoto },
+    });
+    expect(ownUrl.statusCode).toBe(400);
+
+    // Links externos e null continuam aceitos.
+    const external = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/stores/${storeId}`,
+      headers: bruna.headers,
+      payload: { logoUrl: 'https://cdn.example.com/logo.png' },
+    });
+    expect(external.statusCode).toBe(200);
+
+    expect(stored()).toEqual([anaPhoto.slice(TEST_STORAGE_URL.length)]);
+  });
+
+  it('discard só apaga arquivos da pasta do dono', async () => {
+    const storage = createInMemoryImageStorage();
+    const images = createImagesService({
+      storage,
+      logger: ctx.app.log,
+    });
+    const anaUrl = await images.upload('piece', 'ana-id', PNG);
+    const brunaUrl = await images.upload('piece', 'bruna-id', PNG);
+
+    await images.discard('bruna-id', [anaUrl, brunaUrl]);
+
+    expect([...storage.files.keys()]).toEqual([
+      anaUrl.slice(TEST_STORAGE_URL.length),
+    ]);
   });
 });
