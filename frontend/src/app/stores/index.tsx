@@ -36,9 +36,10 @@ type Notice = {
 };
 
 export default function StoresScreen() {
-  const { storeCreated, loggedIn } = useLocalSearchParams<{
+  const { storeCreated, loggedIn, logoFailed } = useLocalSearchParams<{
     storeCreated?: string;
     loggedIn?: string;
+    logoFailed?: string;
   }>();
   const { heroHeight, heroCardTop, contentWidth } = useResponsiveLayout();
   const { user } = useAuth();
@@ -51,7 +52,15 @@ export default function StoresScreen() {
     activateStore,
     removeStore,
   } = useStores();
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(() =>
+    logoFailed === '1'
+      ? {
+          variant: 'error',
+          title: 'Loja cadastrada, mas o logo não foi enviado',
+          message: 'Edite a loja para tentar enviar o logo de novo.',
+        }
+      : null,
+  );
   const [deleteTarget, setDeleteTarget] = useState<Store | null>(null);
   const [editTarget, setEditTarget] = useState<Store | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,13 +76,21 @@ export default function StoresScreen() {
     }
   }
 
-  function handleEditedStore(updated: Store) {
+  function handleEditedStore(updated: Store, imageError?: string) {
     setEditTarget(null);
-    setNotice({
-      variant: 'success',
-      title: 'Loja atualizada',
-      message: `As alterações em ${updated.name} foram salvas.`,
-    });
+    setNotice(
+      imageError
+        ? {
+            variant: 'error',
+            title: 'Loja atualizada, mas o logo não foi enviado',
+            message: imageError,
+          }
+        : {
+            variant: 'success',
+            title: 'Loja atualizada',
+            message: `As alterações em ${updated.name} foram salvas.`,
+          },
+    );
   }
 
   function showError(cause: unknown) {

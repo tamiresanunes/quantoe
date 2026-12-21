@@ -8,6 +8,7 @@ import {
 
 import { useAuth } from '@/features/auth/auth-context';
 import { storeService } from '@/services';
+import { ImageUploadError } from '@/services/image-upload-error';
 import type {
   CreatePieceInput,
   CreateStoreInput,
@@ -99,17 +100,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   async function refresh() {
     await load(ownerId());
   }
+  /**
+   * Salva e recarrega a lista. Se só a imagem falhar, o registro já existe:
+   * recarrega do mesmo jeito e repassa o aviso para a tela.
+   */
+  async function saveAndReload<T>(id: string, save: Promise<T>) {
+    try {
+      const saved = await save;
+      await load(id);
+      return saved;
+    } catch (cause) {
+      if (cause instanceof ImageUploadError) await load(id);
+      throw cause;
+    }
+  }
   async function createStore(input: StoreDetails) {
     const id = ownerId();
-    const created = await storeService.create({ ...input, ownerId: id });
-    await load(id);
-    return created;
+    return saveAndReload(id, storeService.create({ ...input, ownerId: id }));
   }
   async function updateStore(storeId: string, input: StoreDetails) {
     const id = ownerId();
-    const updated = await storeService.update(id, storeId, input);
-    await load(id);
-    return updated;
+    return saveAndReload(id, storeService.update(id, storeId, input));
   }
   async function removeStore(storeId: string) {
     const id = ownerId();
@@ -126,9 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const storeId = stores.find((store) => store.isActive)?.id;
     if (!storeId)
       throw new Error('Selecione uma loja antes de cadastrar a peça.');
-    const created = await storeService.createPiece(id, storeId, input);
-    await load(id);
-    return created;
+    return saveAndReload(id, storeService.createPiece(id, storeId, input));
   }
   async function createQuickPiece(name: string, input: QuickPieceInput) {
     const id = ownerId();
@@ -155,9 +164,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const id = ownerId();
     const storeId = stores.find((store) => store.isActive)?.id;
     if (!storeId) throw new Error('Selecione uma loja antes de editar a peça.');
-    const updated = await storeService.updatePiece(id, storeId, pieceId, input);
-    await load(id);
-    return updated;
+    return saveAndReload(
+      id,
+      storeService.updatePiece(id, storeId, pieceId, input),
+    );
   }
   async function setPiecePrice(pieceId: string, salePrice: number) {
     const id = ownerId();

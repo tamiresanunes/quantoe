@@ -12,6 +12,7 @@ import type {
 } from '@/services/contracts/auth-service';
 import { authService } from '@/services';
 import { onSessionExpired } from '@/services/api/api-client';
+import { ImageUploadError } from '@/services/image-upload-error';
 import type { User } from '@/types/models';
 
 interface AuthContextValue {
@@ -56,12 +57,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await authService.signIn(email, password));
   }
 
+  /** Se só a foto falhar, os dados já foram salvos: atualiza e repassa o aviso. */
+  async function keepSaved(save: Promise<User>) {
+    try {
+      setUser(await save);
+    } catch (cause) {
+      if (cause instanceof ImageUploadError) setUser(cause.saved as User);
+      throw cause;
+    }
+  }
+
   async function signUp(input: SignUpInput) {
-    setUser(await authService.signUp(input));
+    await keepSaved(authService.signUp(input));
   }
 
   async function updateProfile(input: UpdateProfileInput) {
-    setUser(await authService.updateProfile(input));
+    await keepSaved(authService.updateProfile(input));
   }
 
   async function signOut() {
