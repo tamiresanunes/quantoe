@@ -131,7 +131,7 @@ Diferenças em relação aos dados simulados:
 
 A sessão guarda só o refresh token: no celular, no armazenamento seguro do sistema (`expo-secure-store`); na web, no `localStorage`. O access token fica só na memória e é renovado sozinho antes de expirar. Se a renovação falhar, o app volta para o login.
 
-`expo-secure-store` é um módulo nativo novo: no Expo Go ele já vem incluído, mas um *development build* precisa ser gerado de novo. A foto de perfil ainda não é enviada para a API; o cadastro avisa isso quando uma foto é escolhida.
+`expo-secure-store` é um módulo nativo novo: no Expo Go ele já vem incluído, mas um *development build* precisa ser gerado de novo. Fotos de perfil, logos e fotos das peças são enviadas para a API, que as guarda no Supabase Storage. No modo `mock`, elas ficam só no aparelho.
 
 ## Convenções e documentação
 

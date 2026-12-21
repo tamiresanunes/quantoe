@@ -49,6 +49,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `npm run db:seed` | Insere as marcas predefinidas (pode ser repetido) |
 | `npm run db:generate` | Regera o cliente Prisma |
 | `npm run db:studio` | Abre o Prisma Studio |
+| `npm run storage:setup` | Cria ou ajusta os buckets de imagens no Supabase Storage |
 
 ## Variáveis de ambiente
 
@@ -62,7 +63,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `NODE_ENV` | não | `development`, `test` ou `production`. |
 | `SUPABASE_URL` | sim | URL do projeto Supabase (`https://<projeto>.supabase.co`). |
 | `SUPABASE_ANON_KEY` | sim | Chave pública (anon/publishable). |
-| `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Fica só no backend, nunca no app. |
+| `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Também é usada para gravar e apagar imagens no Storage. Fica só no backend, nunca no app. |
 | `SUPABASE_JWT_SECRET` | não | Só para projetos que ainda assinam tokens com o "Legacy JWT secret" (HS256). Sem ela, a API valida os tokens pelas chaves públicas (JWKS) do projeto. |
 | `PASSWORD_RESET_REDIRECT_URL` | não | Página aberta pelo link do e-mail de redefinição de senha. |
 | `TEST_DATABASE_URL` | não | Banco usado pelos testes de integração (`*.int.test.ts`). Sem ela, esses testes são pulados. |
@@ -109,7 +110,7 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 
 - E-mail é guardado em minúsculas e é único (`409 CONFLICT` se já existir).
 - Senha com 8 a 72 caracteres (o mesmo mínimo do app; 72 é o limite do Supabase).
-- `photoUrl` precisa ser uma URL `http(s)`. O envio da imagem para o Storage ainda não existe: o app cadastra e edita o perfil sem foto.
+- A foto de perfil é enviada pela rota `PUT /me/photo` (veja [Imagens](#imagens-rf01-rf02-rf03-rf06)). O campo `photoUrl` no JSON ainda aceita uma URL `http(s)` ou `null`.
 - O id do usuário vem sempre do token, nunca do corpo da requisição.
 - Se o perfil não puder ser salvo depois do cadastro no Supabase, a conta criada no Supabase é apagada. Se alguém logar com uma conta que existe só no Supabase, o perfil é criado no login.
 
@@ -127,7 +128,8 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 5. **Redefinição de senha.** Em *Authentication → URL Configuration*, cadastre em *Redirect URLs* a página que vai receber o link do e-mail e use a mesma URL em `PASSWORD_RESET_REDIRECT_URL`. Sem ela, o Supabase usa a *Site URL* do projeto. O plano gratuito limita os envios de e-mail por hora; para uso real, configure um SMTP próprio em *Authentication → Emails*.
 6. **Banco (opcional, mas recomendado).** Em *Connect*, copie a conexão do pooler (porta 6543) para `DATABASE_URL`, acrescentando `?pgbouncer=true`, e a conexão direta (porta 5432) para `DIRECT_URL`. Depois rode `npm run db:deploy` e `npm run db:seed`.
 7. **CORS.** Em `CORS_ORIGINS`, liste as origens do app no navegador (ex.: `http://localhost:8081`). O app nativo não precisa disso.
-8. **Conferir.** `npm run dev`, depois `GET /health` e um `POST /auth/register` de teste (ou pelo app, como abaixo).
+8. **Storage de imagens.** Com `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no `.env`, rode `npm run storage:setup`. Ele cria os buckets `profile-photos`, `store-logos` e `piece-photos` (detalhes em [Imagens](#imagens-rf01-rf02-rf03-rf06)).
+9. **Conferir.** `npm run dev`, depois `GET /health` e um `POST /auth/register` de teste (ou pelo app, como abaixo).
 
 ### Sem Supabase: autenticação local (só desenvolvimento)
 
@@ -143,10 +145,53 @@ Sobe a mesma API, com o mesmo banco e as mesmas regras, trocando só o login: as
 | --- | --- | --- |
 | `LOCAL_AUTH_FILE` | `.local-auth.json` | Onde guardar as contas |
 | `LOCAL_AUTH_TOKEN_TTL` | `3600` | Validade do access token, em segundos (use algo curto, como `90`, para testar a renovação) |
+| `LOCAL_STORAGE_DIR` | `.local-storage` | Pasta onde ficam as imagens enviadas (ignorada pelo Git) |
+| `LOCAL_STORAGE_PUBLIC_URL` | `http://localhost:<PORT>` | Endereço usado nas URLs das imagens. Num celular físico, use o IP do computador (ex.: `http://192.168.0.10:3333`) |
+
+Nesse modo, as imagens vão para a pasta local, e a própria API as serve em `GET /local-files/<bucket>/<dono>/<arquivo>`.
 
 Como no Supabase, um refresh token já trocado ainda é aceito por 10 segundos. Assim, recarregar o app no meio de uma renovação não derruba a sessão.
 
 As variáveis `SUPABASE_*` podem ficar vazias nesse modo. O servidor se recusa a subir com `NODE_ENV=production`.
+
+## Imagens (RF01, RF02, RF03, RF06)
+
+Foto de perfil, logo da loja e foto da peça ficam no **Supabase Storage**. O app envia a imagem para a API, e a API confere o arquivo e grava no Storage com a chave service_role. Assim, essa chave nunca vai para o app.
+
+| Método | Rota | O que faz |
+| --- | --- | --- |
+| `PUT` | `/me/photo` | Envia ou troca a foto de perfil; devolve `{ user }` |
+| `DELETE` | `/me/photo` | Remove a foto de perfil |
+| `PUT` | `/stores/:storeId/logo` | Envia ou troca o logo; devolve `{ store }` |
+| `DELETE` | `/stores/:storeId/logo` | Remove o logo |
+| `PUT` | `/stores/:storeId/pieces/:pieceId/photo` | Envia ou troca a foto da peça; devolve `{ piece }` |
+| `DELETE` | `/stores/:storeId/pieces/:pieceId/photo` | Remove a foto da peça |
+
+**Envio:** `multipart/form-data`, com um arquivo no campo `file`.
+
+```bash
+curl -X PUT http://localhost:3333/me/photo \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@foto.jpg;type=image/jpeg"
+```
+
+**Regras:**
+
+- Aceita só **JPG, PNG ou WEBP de até 5 MB**. O tipo é conferido pelo conteúdo do arquivo, não pelo nome. Fora disso, a resposta é `400 VALIDATION_ERROR`, com `field: "file"`.
+- Loja ou peça de outra pessoa responde `404`, e nada é gravado.
+- Cada tipo de imagem tem seu bucket (`profile-photos`, `store-logos`, `piece-photos`). O arquivo fica em `<id do dono>/<uuid>.<ext>`, com nome novo a cada envio, então não há problema de cache.
+- **Limpeza:** a imagem antiga é apagada do Storage quando é trocada ou removida, e quando a peça ou a loja é excluída. A loja leva junto o logo e as fotos de todas as suas peças. Links externos (de fora do Storage) nunca são apagados. Se apagar falhar, a operação continua e o erro fica no log.
+- Se o registro não puder ser salvo depois do envio, a imagem nova é apagada.
+
+**Buckets e políticas:** `npm run storage:setup` cria (ou ajusta) os três buckets com estas configurações:
+
+- leitura pública, para o app exibir a imagem pela URL;
+- só `image/jpeg`, `image/png` e `image/webp`;
+- limite de 5 MB.
+
+Não crie políticas de `INSERT`, `UPDATE` ou `DELETE` em `storage.objects` para `anon` ou `authenticated`. Sem elas, só a chave service_role (a API) grava e apaga arquivos. Para criar os buckets pelo painel, use os mesmos nomes e as mesmas configurações em *Storage → New bucket* (marque *Public bucket*).
+
+No app, se o registro for salvo mas a imagem falhar, o app avisa e não repete o cadastro. A pessoa pode tentar de novo editando o registro.
 
 ## Lojas (RF03)
 
@@ -407,5 +452,4 @@ TEST_DATABASE_URL="<url do banco local>" npm run test:e2e
 
 ## Pendências para as próximas issues
 
-- Enviar fotos de perfil, logo e peças para o Supabase Storage (fica para uma issue nova; o perfil já funciona sem foto).
 - Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).

@@ -47,5 +47,5 @@ Verificados no navegador: celular (375×812) no Início, cadastro e formulário 
 
 - No desktop, o botão "+" do Estoque fica no canto da janela, longe do conteúdo centralizado (ajuste visual).
 - Peça vendida até zerar o saldo vira "Vendida" e não entra em "Esgotadas", mas o card mostra "ESGOTADO" (ajuste visual).
-- Fotos de peça, logo de loja e foto de perfil ainda não são enviadas para a API (#52).
+- Fotos de peça, logo de loja e foto de perfil são enviadas pela API (#52). Os testes estão em `backend/test/images.test.ts` e foram conferidos no navegador com a API local.
 - Sem projeto Supabase ainda: os testes usaram a autenticação local, que imita o Supabase.
