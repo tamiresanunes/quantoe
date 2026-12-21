@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 16.0.0",
-    "appVersionSource": "local"
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -26,15 +26,24 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_DATA_SOURCE": "api",
-        "EXPO_PUBLIC_API_URL": "https://troque-pela-url-da-api.exemplo"
-      }
+        "EXPO_PUBLIC_DATA_SOURCE": "api"
+      },
+      "environment": "preview"
     },
     "production": {
       "extends": "api",
+      "environment": "production",
       "distribution": "store",
+      "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "track": "internal"
       }
     }
   }

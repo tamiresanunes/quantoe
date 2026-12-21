@@ -15,6 +15,31 @@ import {
   type ImagesService,
 } from './images.service.js';
 
+const IMAGE_URL_FIELDS = ['photoUrl', 'logoUrl'] as const;
+const MANAGED_URL_MESSAGE =
+  'Para usar uma imagem do QuantoÉ, envie o arquivo pela rota de imagem.';
+
+/**
+ * Nas rotas JSON, `photoUrl`/`logoUrl` só aceitam `null` ou links externos.
+ * Imagens do Storage entram só pelo envio de arquivo: assim ninguém aponta um
+ * registro para a imagem de outra pessoa (que seria apagada ao trocar).
+ */
+export function rejectManagedImageUrls(
+  app: FastifyInstance,
+  images: Pick<ImagesService, 'isManaged'>,
+): void {
+  app.addHook('preValidation', async (request) => {
+    const body = request.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return;
+    const record = body as Record<string, unknown>;
+    const errors = IMAGE_URL_FIELDS.filter((field) => {
+      const value = record[field];
+      return typeof value === 'string' && images.isManaged(value);
+    }).map((field) => ({ field, message: MANAGED_URL_MESSAGE }));
+    if (errors.length) throw new ValidationError(errors);
+  });
+}
+
 function invalid(message: string): ValidationError {
   return new ValidationError([{ field: 'file', message }], message);
 }
@@ -62,7 +87,7 @@ export function imagesRoutes(deps: {
     try {
       return await save(url);
     } catch (error) {
-      await images.discard([url]);
+      await images.discard(ownerId, [url]);
       throw error;
     }
   }
