@@ -49,6 +49,9 @@ import {
   createPrismaPreferencesRepository,
   type PreferencesRepository,
 } from './modules/alerts/preferences.repository.js';
+import type { ImageStorage } from './modules/images/image-storage.js';
+import { imagesRoutes } from './modules/images/images.routes.js';
+import { createImagesService } from './modules/images/images.service.js';
 import { pricingRoutes } from './modules/pricing/pricing.routes.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
@@ -74,6 +77,11 @@ export type BuildAppOptions = {
     pieces?: PiecesRepository;
     preferences?: PreferencesRepository;
   };
+  /**
+   * Onde guardar fotos de perfil, logos e fotos das peças (Supabase Storage em
+   * produção). Sem ele, as rotas de envio de imagem não são registradas.
+   */
+  imageStorage?: ImageStorage;
   /** Data de hoje (YYYY-MM-DD) para os alertas. Por padrão, o dia em São Paulo. */
   today?: () => string;
   corsOrigins?: string[];
@@ -101,6 +109,9 @@ export async function buildApp(
   });
 
   const repositories = options.repositories ?? {};
+  const images = options.imageStorage
+    ? createImagesService({ storage: options.imageStorage, logger: app.log })
+    : undefined;
   const users =
     repositories.users ?? createPrismaUsersRepository(options.prisma);
   const categoriesService = createCategoriesService(
@@ -118,19 +129,29 @@ export async function buildApp(
     users,
     logger: app.log,
     onProfileCreated: (userId) => categoriesService.createDefaults(userId),
+    ...(images ? { images } : {}),
   });
-
-  const storesService = createStoresService(
-    repositories.stores ?? createPrismaStoresRepository(options.prisma),
-  );
 
   const piecesRepository =
     repositories.pieces ?? createPrismaPiecesRepository(options.prisma);
+  const storesService = createStoresService(
+    repositories.stores ?? createPrismaStoresRepository(options.prisma),
+    images
+      ? {
+          images,
+          listPiecePhotos: async (storeId) =>
+            (await piecesRepository.listByStore(storeId)).map(
+              (piece) => piece.photoUrl,
+            ),
+        }
+      : {},
+  );
   const piecesService = createPiecesService({
     pieces: piecesRepository,
     stores: storesService,
     categories: categoriesService,
     brands: brandsService,
+    ...(images ? { images } : {}),
   });
 
   const alertsService = createAlertsService({
@@ -150,6 +171,16 @@ export async function buildApp(
   await app.register(categoriesRoutes(categoriesService, authService));
   await app.register(brandsRoutes(brandsService, authService));
   await app.register(piecesRoutes(piecesService));
+  if (images) {
+    await app.register(
+      imagesRoutes({
+        images,
+        auth: authService,
+        stores: storesService,
+        pieces: piecesService,
+      }),
+    );
+  }
   await app.register(pricingRoutes(piecesService));
   await app.register(alertsRoutes(alertsService));
   await app.register(

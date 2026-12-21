@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createPrismaClient } from './lib/prisma.js';
 import { createSupabaseAuthProvider } from './modules/auth/supabase-auth-provider.js';
+import { createSupabaseImageStorage } from './modules/images/supabase-image-storage.js';
 import { createTokenVerifier } from './modules/auth/token-verifier.js';
 
 const env = loadEnv();
@@ -21,6 +22,10 @@ const app = await buildApp({
       jwtSecret: env.SUPABASE_JWT_SECRET,
     }),
   },
+  imageStorage: createSupabaseImageStorage({
+    url: env.SUPABASE_URL,
+    serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
+  }),
   corsOrigins: env.CORS_ORIGINS,
   logger:
     env.NODE_ENV === 'development'

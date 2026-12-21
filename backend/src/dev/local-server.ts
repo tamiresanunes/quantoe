@@ -9,6 +9,7 @@ import { buildApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { createPrismaClient } from '../lib/prisma.js';
 import { createLocalAuth } from './local-auth-provider.js';
+import { createLocalImageStorage } from './local-image-storage.js';
 
 if (process.env.NODE_ENV === 'production') {
   throw new Error('A autenticação local é só para desenvolvimento.');
@@ -27,12 +28,21 @@ const auth = createLocalAuth({
   tokenTtlSeconds: Number(process.env.LOCAL_AUTH_TOKEN_TTL ?? 3600),
 });
 
+const imageStorage = createLocalImageStorage({
+  dir: resolve(process.env.LOCAL_STORAGE_DIR ?? '.local-storage'),
+  publicBaseUrl:
+    process.env.LOCAL_STORAGE_PUBLIC_URL ?? `http://localhost:${env.PORT}`,
+});
+
 const app = await buildApp({
   prisma,
   auth,
+  imageStorage,
   corsOrigins: env.CORS_ORIGINS,
   logger: { level: env.LOG_LEVEL, transport: { target: 'pino-pretty' } },
 });
+
+await app.register(imageStorage.routes);
 
 app.addHook('onClose', async () => {
   await prisma.$disconnect();

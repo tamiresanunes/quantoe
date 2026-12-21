@@ -31,6 +31,10 @@ import {
   type StockMovementRecord,
 } from '../../src/modules/pieces/pieces.repository.js';
 import type { AlertSettings } from '../../src/modules/alerts/alert-rules.js';
+import {
+  isImageBucket,
+  type ImageStorage,
+} from '../../src/modules/images/image-storage.js';
 import type { PreferencesRepository } from '../../src/modules/alerts/preferences.repository.js';
 import type {
   StoreRecord,
@@ -567,6 +571,36 @@ export async function registerUser(
   };
 }
 
+export const TEST_STORAGE_URL = 'https://storage.test/public/';
+
+/** Storage de imagens em memória. `files` usa a chave `<bucket>/<caminho>`. */
+export function createInMemoryImageStorage(): ImageStorage & {
+  files: Map<string, { data: Buffer; contentType: string }>;
+  failRemovals: boolean;
+} {
+  const files = new Map<string, { data: Buffer; contentType: string }>();
+  const storage = {
+    files,
+    failRemovals: false,
+    async upload({ bucket, path, data, contentType }) {
+      files.set(`${bucket}/${path}`, { data, contentType });
+      return `${TEST_STORAGE_URL}${bucket}/${path}`;
+    },
+    locate(url) {
+      if (!url.startsWith(TEST_STORAGE_URL)) return null;
+      const [bucket, ...rest] = url.slice(TEST_STORAGE_URL.length).split('/');
+      return bucket && isImageBucket(bucket)
+        ? { bucket, path: rest.join('/') }
+        : null;
+    },
+    async remove(bucket, paths) {
+      if (storage.failRemovals) throw new Error('Storage indisponível');
+      for (const path of paths) files.delete(`${bucket}/${path}`);
+    },
+  } satisfies ImageStorage & { files: unknown; failRemovals: boolean };
+  return storage;
+}
+
 export type TestContext = {
   app: FastifyInstance;
   auth: ReturnType<typeof createFakeAuthProvider>;
@@ -576,6 +610,7 @@ export type TestContext = {
   brands: ReturnType<typeof createInMemoryBrandsRepository>;
   pieces: ReturnType<typeof createInMemoryPiecesRepository>;
   preferences: ReturnType<typeof createInMemoryPreferencesRepository>;
+  images: ReturnType<typeof createInMemoryImageStorage>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
@@ -596,6 +631,7 @@ export async function buildTestApp(
     brand: (id) => brands.rows.get(id)?.normalizedName,
   });
   const preferences = createInMemoryPreferencesRepository();
+  const images = createInMemoryImageStorage();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -606,8 +642,19 @@ export async function buildTestApp(
       }),
     },
     repositories: { users, stores, categories, brands, pieces, preferences },
+    imageStorage: images,
     ...(options.today ? { today: options.today } : {}),
     ...(options.corsOrigins ? { corsOrigins: options.corsOrigins } : {}),
   });
-  return { app, auth, users, stores, categories, brands, pieces, preferences };
+  return {
+    app,
+    auth,
+    users,
+    stores,
+    categories,
+    brands,
+    pieces,
+    preferences,
+    images,
+  };
 }
