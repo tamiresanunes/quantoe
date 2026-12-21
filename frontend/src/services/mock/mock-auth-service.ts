@@ -80,7 +80,12 @@ export const mockAuthService: AuthService = {
       }
       account.password = input.newPassword;
     }
-    account.user = { ...account.user, name, email };
+    account.user = {
+      ...account.user,
+      name,
+      email,
+      ...(input.photoUrl !== undefined ? { photoUrl: input.photoUrl } : {}),
+    };
     await AsyncStorage.setItem(sessionKey, JSON.stringify(account.user));
     currentUser = account.user;
     return account.user;

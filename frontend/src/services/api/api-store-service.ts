@@ -6,6 +6,7 @@ import {
   type StockPreferences,
 } from '@/features/stores/stock-preferences';
 import { apiRequest } from '@/services/api/api-client';
+import { syncImage, withImage } from '@/services/api/api-images';
 import { fromCents, toCents } from '@/services/api/money';
 import type {
   CreatePieceInput,
@@ -135,9 +136,45 @@ function toPiece(dto: PieceDto): StorePiece {
   };
 }
 
-/** Só URLs públicas vão para a API; fotos locais ainda não são enviadas. */
-function remotePhoto(uri: string | null) {
-  return uri && /^https?:\/\//i.test(uri) ? uri : undefined;
+const LOGO_FAILED = 'O logo da loja não foi enviado.';
+const PHOTO_FAILED = 'A foto da peça não foi enviada.';
+
+/** Envia, troca ou remove a foto depois de salvar a peça. */
+function withPiecePhoto(
+  saved: PieceDto,
+  storeId: string,
+  photoUri: string | null,
+) {
+  return withImage(
+    toPiece(saved),
+    () =>
+      syncImage<{ piece: PieceDto }>(
+        `${piecePath(storeId, saved.id)}/photo`,
+        saved.photoUrl,
+        photoUri,
+      ),
+    (response) => toPiece(response.piece),
+    PHOTO_FAILED,
+  );
+}
+
+/** Envia, troca ou remove o logo depois de salvar a loja. */
+function withLogo(
+  saved: StoreDto,
+  activeId: string | null,
+  logoUrl: string | null | undefined,
+) {
+  return withImage(
+    toStore(saved, activeId),
+    () =>
+      syncImage<{ store: StoreDto }>(
+        `${storePath(saved.id)}/logo`,
+        saved.logoUrl,
+        logoUrl,
+      ),
+    (response) => toStore(response.store, activeId),
+    LOGO_FAILED,
+  );
 }
 
 function pieceFields(input: CreatePieceInput) {
@@ -154,7 +191,6 @@ function pieceFields(input: CreatePieceInput) {
     collection: input.collection,
     notes: input.notes,
     status: input.status,
-    photoUrl: remotePhoto(input.photoUri),
   };
 }
 
@@ -205,14 +241,15 @@ export const apiStoreService: StoreService = {
         name: input.name.trim(),
         state: input.state,
         city: input.city,
-        ...(remotePhoto(input.logoUrl ?? null)
-          ? { logoUrl: input.logoUrl }
-          : {}),
       },
     });
     // A primeira loja já começa ativa, como nos dados simulados.
     if (before.length === 0) await writeActiveStoreId(input.ownerId, store.id);
-    return toStore(store, before.length === 0 ? store.id : null);
+    return withLogo(
+      store,
+      before.length === 0 ? store.id : null,
+      input.logoUrl,
+    );
   },
 
   async update(ownerId, storeId, input) {
@@ -224,13 +261,10 @@ export const apiStoreService: StoreService = {
           name: input.name.trim(),
           state: input.state,
           city: input.city,
-          ...(remotePhoto(input.logoUrl ?? null)
-            ? { logoUrl: input.logoUrl }
-            : {}),
         },
       },
     );
-    return toStore(store, await readActiveStoreId(ownerId));
+    return withLogo(store, await readActiveStoreId(ownerId), input.logoUrl);
   },
 
   async remove(ownerId, storeId) {
@@ -302,7 +336,7 @@ export const apiStoreService: StoreService = {
         body: { ...pieceFields(input), quantity: input.quantity },
       },
     );
-    return toPiece(piece);
+    return withPiecePhoto(piece, storeId, input.photoUri);
   },
 
   async createQuickPiece(_ownerId, storeId, name, input) {
@@ -348,7 +382,7 @@ export const apiStoreService: StoreService = {
     // A API não edita o saldo direto: a diferença vira um ajuste de estoque,
     // para ficar no histórico de movimentações.
     const difference = input.quantity - current.quantity;
-    if (difference === 0) return toPiece(piece);
+    if (difference === 0) return withPiecePhoto(piece, storeId, input.photoUri);
     const { piece: adjusted } = await apiRequest<{ piece: PieceDto }>(
       `${piecePath(storeId, pieceId)}/movements`,
       {
@@ -361,7 +395,7 @@ export const apiStoreService: StoreService = {
         },
       },
     );
-    return toPiece(adjusted);
+    return withPiecePhoto(adjusted, storeId, input.photoUri);
   },
 
   async setPiecePrice(_ownerId, storeId, pieceId, salePrice) {

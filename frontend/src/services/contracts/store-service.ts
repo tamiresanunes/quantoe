@@ -8,6 +8,11 @@ import type {
 } from '@/types/models';
 import type { StockPreferences } from '@/features/stores/stock-preferences';
 
+/**
+ * Logo e foto: um link (já salvo) ou o endereço de uma imagem escolhida no
+ * aparelho, que o serviço envia; `null` remove. Se só o envio da imagem
+ * falhar, o serviço lança ImageUploadError com o registro salvo.
+ */
 export interface CreateStoreInput {
   ownerId: ID;
   name: string;
