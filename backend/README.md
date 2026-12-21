@@ -66,6 +66,8 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Também é usada para gravar e apagar imagens no Storage. Fica só no backend, nunca no app. |
 | `SUPABASE_JWT_SECRET` | não | Só para projetos que ainda assinam tokens com o "Legacy JWT secret" (HS256). Sem ela, a API valida os tokens pelas chaves públicas (JWKS) do projeto. |
 | `PASSWORD_RESET_REDIRECT_URL` | não | Página aberta pelo link do e-mail de redefinição de senha. |
+| `TRUST_PROXY` | não | `true` quando a API roda atrás de proxy (Vercel, Render, Nginx), para o limite de requisições usar o IP real do cliente. Padrão `false`. |
+| `RATE_LIMIT_PER_MINUTE` | não | Requisições por minuto, por IP, em toda a API (padrão `300`). |
 | `TEST_DATABASE_URL` | não | Banco usado pelos testes de integração (`*.int.test.ts`). Sem ela, esses testes são pulados. |
 
 A configuração é validada na inicialização (`src/config/env.ts`); a API não sobe se faltar algo obrigatório.
@@ -110,7 +112,7 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 
 - E-mail é guardado em minúsculas e é único (`409 CONFLICT` se já existir).
 - Senha com 8 a 72 caracteres (o mesmo mínimo do app; 72 é o limite do Supabase).
-- A foto de perfil é enviada pela rota `PUT /me/photo` (veja [Imagens](#imagens-rf01-rf02-rf03-rf06)). O campo `photoUrl` no JSON ainda aceita uma URL `http(s)` ou `null`.
+- A foto de perfil é enviada pela rota `PUT /me/photo` (veja [Imagens](#imagens-rf01-rf02-rf03-rf06)). No JSON, `photoUrl` aceita só `null` (remove) ou um link externo; links do próprio Storage são recusados (veja as regras de Imagens).
 - O id do usuário vem sempre do token, nunca do corpo da requisição.
 - Se o perfil não puder ser salvo depois do cadastro no Supabase, a conta criada no Supabase é apagada. Se alguém logar com uma conta que existe só no Supabase, o perfil é criado no login.
 
@@ -180,7 +182,8 @@ curl -X PUT http://localhost:3333/me/photo \
 - Aceita só **JPG, PNG ou WEBP de até 5 MB**. O tipo é conferido pelo conteúdo do arquivo, não pelo nome. Fora disso, a resposta é `400 VALIDATION_ERROR`, com `field: "file"`.
 - Loja ou peça de outra pessoa responde `404`, e nada é gravado.
 - Cada tipo de imagem tem seu bucket (`profile-photos`, `store-logos`, `piece-photos`). O arquivo fica em `<id do dono>/<uuid>.<ext>`, com nome novo a cada envio, então não há problema de cache.
-- **Limpeza:** a imagem antiga é apagada do Storage quando é trocada ou removida, e quando a peça ou a loja é excluída. A loja leva junto o logo e as fotos de todas as suas peças. Links externos (de fora do Storage) nunca são apagados. Se apagar falhar, a operação continua e o erro fica no log.
+- **Limpeza:** a imagem antiga é apagada do Storage quando é trocada ou removida, e quando a peça ou a loja é excluída. A loja leva junto o logo e as fotos de todas as suas peças. Só são apagados arquivos da pasta do próprio dono; links externos nunca são apagados. Se apagar falhar, a operação continua e o erro fica no log.
+- **Links do Storage só pelo envio:** nas rotas JSON (`POST`/`PATCH` de perfil, loja e peça), `photoUrl` e `logoUrl` aceitam `null` ou um link externo. Um link do próprio Storage é recusado com `400`, o que impede apontar um registro para a imagem de outra pessoa.
 - Se o registro não puder ser salvo depois do envio, a imagem nova é apagada.
 
 **Buckets e políticas:** `npm run storage:setup` cria (ou ajusta) os três buckets com estas configurações:
@@ -415,6 +418,40 @@ O estoque ativo são as peças não vendidas e com saldo (RN11.02). Valores em c
 - Os totais sempre batem com a soma das categorias.
 - As somas são verificadas para continuar exatas (inteiros seguros).
 
+## Limite de requisições
+
+Cada IP pode fazer até `RATE_LIMIT_PER_MINUTE` requisições por minuto (padrão 300). As rotas de autenticação têm limites menores, para segurar força bruta e o abuso do envio de e-mails:
+
+| Rota | Limite por IP |
+| --- | --- |
+| `POST /auth/login` | 10 por minuto |
+| `POST /auth/register` | 5 a cada 10 minutos |
+| `POST /auth/refresh` | 30 por minuto |
+| `POST /auth/forgot-password` | 5 a cada 15 minutos |
+
+Acima do limite, a resposta é `429 TOO_MANY_REQUESTS` com mensagem em português e o cabeçalho `retry-after`. A contagem fica na memória de cada instância: com várias instâncias (serverless), cada uma conta a sua. Atrás de proxy, ligue `TRUST_PROXY=true`; sem isso, todos os clientes parecem vir do mesmo IP e dividem o limite.
+
+O Supabase também limita login, cadastro e recuperação de senha por IP. Como essas chamadas saem do servidor da API, todos os usuários contam no limite do mesmo IP: confira os valores em *Authentication → Rate Limits* no painel e aumente se precisar.
+
+## Deploy na Vercel
+
+A pasta `backend/` já está pronta para a Vercel:
+
+- `api/index.js` é a função serverless: monta a API (`src/production-app.ts`, compilada em `dist/`) uma vez por instância e repassa cada requisição para o Fastify.
+- `vercel.json` compila com `npm run build`, manda todas as rotas para essa função e publica só `public/` como arquivos estáticos (um `robots.txt`).
+
+Passo a passo (feito por você, com a sua conta):
+
+1. Na Vercel, crie um projeto a partir do repositório e defina **Root Directory** = `backend`.
+2. Em *Settings → Environment Variables*, cadastre as mesmas variáveis do `.env` de produção: `DATABASE_URL` (pooler, porta 6543, com `?pgbouncer=true`), `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CORS_ORIGINS`, `NODE_ENV=production` e `TRUST_PROXY=true`. As opcionais (`SUPABASE_JWT_SECRET`, `PASSWORD_RESET_REDIRECT_URL`, `RATE_LIMIT_PER_MINUTE`, `LOG_LEVEL`) só se precisar.
+3. Antes do primeiro deploy, aplique as migrations e o seed a partir do seu computador, apontando para o banco do Supabase: `npm run db:deploy`, `npm run db:seed` e `npm run storage:setup`.
+4. Faça o deploy e confira `GET https://<seu-projeto>.vercel.app/health`, que deve responder `{"status":"ok","database":"up"}`.
+5. Use essa URL em `EXPO_PUBLIC_API_URL` no ambiente da EAS (veja `docs/RELEASE.md`).
+
+A função foi testada localmente com um servidor HTTP (saúde, 401 e 404), mas ainda não num deploy real da Vercel.
+
+Fora da Vercel (Render, Railway, VPS), basta `npm run build` e `npm start`, que sobe `dist/server.js` na porta `PORT`.
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
@@ -452,4 +489,4 @@ TEST_DATABASE_URL="<url do banco local>" npm run test:e2e
 
 ## Pendências para as próximas issues
 
-- Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).
+- Fazer o primeiro deploy na Vercel e validar com o app (a configuração já está em `vercel.json` e `api/index.js`).
