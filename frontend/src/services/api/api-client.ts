@@ -41,6 +41,8 @@ export class ApiError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 15_000;
+/** Envio de imagem pode demorar mais em conexões lentas. */
+const UPLOAD_TIMEOUT_MS = 60_000;
 /** Renova o access token um pouco antes de vencer. */
 const REFRESH_MARGIN_SECONDS = 60;
 
@@ -90,19 +92,28 @@ async function send(
   path: string,
   init: { method: string; body?: unknown; token?: string },
 ): Promise<Response> {
+  // FormData vai como está: o fetch monta o Content-Type com o boundary.
+  const isForm = init.body instanceof FormData;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    isForm ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
+  );
   try {
     return await fetch(`${baseUrl()}${path}`, {
       method: init.method,
       headers: {
         Accept: 'application/json',
-        ...(init.body !== undefined
+        ...(init.body !== undefined && !isForm
           ? { 'Content-Type': 'application/json' }
           : {}),
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
       },
-      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      body: isForm
+        ? (init.body as FormData)
+        : init.body !== undefined
+          ? JSON.stringify(init.body)
+          : undefined,
       signal: controller.signal,
     });
   } catch (cause) {
@@ -189,7 +200,8 @@ async function expired(): Promise<never> {
 }
 
 /**
- * Requisição à API. Com `auth` (padrão), envia o access token, renova-o se
+ * Requisição à API. O corpo pode ser JSON ou FormData (envio de imagem).
+ * Com `auth` (padrão), envia o access token, renova-o se
  * estiver vencendo e tenta de novo uma vez se a API responder 401.
  */
 export async function apiRequest<T>(

@@ -6,6 +6,7 @@ import {
   type ApiAuthResult,
   type ApiSession,
 } from '@/services/api/api-client';
+import { syncImage, withImage } from '@/services/api/api-images';
 import type {
   AuthService,
   SignUpInput,
@@ -17,10 +18,7 @@ import type { User } from '@/types/models';
 export const CONFIRM_EMAIL_MESSAGE =
   'Conta criada! Enviamos um link de confirmação para o seu e-mail. Confirme e depois entre.';
 
-/** Por enquanto a API só aceita fotos já publicadas (link http/https). */
-export function isRemotePhoto(uri: string | null | undefined): uri is string {
-  return !!uri && /^https?:\/\//i.test(uri);
-}
+const PHOTO_FAILED = 'A foto de perfil não foi enviada.';
 
 function toUser(user: User): User {
   return {
@@ -54,12 +52,17 @@ export const apiAuthService: AuthService = {
         name: input.name.trim(),
         email: input.email.trim(),
         password: input.password,
-        ...(isRemotePhoto(input.photoUrl) ? { photoUrl: input.photoUrl } : {}),
       },
     });
     if (!result.session) throw new Error(CONFIRM_EMAIL_MESSAGE);
     await saveSession(result.session);
-    return toUser(result.user);
+    // A foto é enviada com a sessão já criada.
+    return withImage(
+      toUser(result.user),
+      () => syncImage<{ user: User }>('/me/photo', null, input.photoUrl),
+      (response) => toUser(response.user),
+      PHOTO_FAILED,
+    );
   },
 
   async updateProfile(input: UpdateProfileInput) {
@@ -74,7 +77,14 @@ export const apiAuthService: AuthService = {
         ...(input.newPassword ? { newPassword: input.newPassword } : {}),
       },
     });
-    return toUser(result.user);
+    const saved = toUser(result.user);
+    return withImage(
+      saved,
+      () =>
+        syncImage<{ user: User }>('/me/photo', saved.photoUrl, input.photoUrl),
+      (response) => toUser(response.user),
+      PHOTO_FAILED,
+    );
   },
 
   async requestPasswordReset(email) {
