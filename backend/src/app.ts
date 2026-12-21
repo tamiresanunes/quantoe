@@ -50,11 +50,15 @@ import {
   type PreferencesRepository,
 } from './modules/alerts/preferences.repository.js';
 import type { ImageStorage } from './modules/images/image-storage.js';
-import { imagesRoutes } from './modules/images/images.routes.js';
+import {
+  imagesRoutes,
+  rejectManagedImageUrls,
+} from './modules/images/images.routes.js';
 import { createImagesService } from './modules/images/images.service.js';
 import { pricingRoutes } from './modules/pricing/pricing.routes.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
+import { registerRateLimit } from './plugins/rate-limit.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -86,6 +90,16 @@ export type BuildAppOptions = {
   today?: () => string;
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
+  /**
+   * Atrás de um proxy (Vercel, Render, Nginx), use `true` para o limite de
+   * requisições contar pelo IP real do cliente (cabeçalho X-Forwarded-For).
+   */
+  trustProxy?: FastifyServerOptions['trustProxy'];
+  /**
+   * Limite de requisições por IP. Por padrão, 300 por minuto em toda a API,
+   * com limites menores nas rotas de login e cadastro. `false` desliga (testes).
+   */
+  rateLimit?: false | { maxPerMinute: number };
 };
 
 /**
@@ -95,7 +109,10 @@ export type BuildAppOptions = {
 export async function buildApp(
   options: BuildAppOptions,
 ): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    trustProxy: options.trustProxy ?? false,
+  });
 
   app.decorate('prisma', options.prisma);
   registerErrorHandler(app);
@@ -107,6 +124,10 @@ export async function buildApp(
     // no navegador não consegue editar, mudar status nem excluir.
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
+
+  if (options.rateLimit !== false) {
+    await registerRateLimit(app, options.rateLimit?.maxPerMinute ?? 300);
+  }
 
   const repositories = options.repositories ?? {};
   const images = options.imageStorage
@@ -163,6 +184,8 @@ export async function buildApp(
     categories: categoriesService,
     ...(options.today ? { today: options.today } : {}),
   });
+
+  if (images) rejectManagedImageUrls(app, images);
 
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));

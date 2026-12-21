@@ -19,6 +19,16 @@ const envSchema = z.object({
         .map((origin) => origin.trim())
         .filter(Boolean),
     ),
+  /**
+   * Atrás de proxy (Vercel, Render, Nginx): `true` para o limite de
+   * requisições usar o IP real do cliente (X-Forwarded-For).
+   */
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /** Requisições por minuto por IP em toda a API. */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   DATABASE_URL: z.url({ message: 'DATABASE_URL deve ser uma URL válida' }),
 
   SUPABASE_URL: z.url({ message: 'SUPABASE_URL deve ser uma URL válida' }),

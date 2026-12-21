@@ -1,6 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { PieceCondition, PieceStatus, PieceStyle } from '@/types/models';
+import type {
+  PieceCondition,
+  PieceStatus,
+  PieceStyle,
+  StorePiece,
+} from '@/types/models';
 import {
   isPieceCondition,
   isPieceStyle,
@@ -21,7 +26,33 @@ export type PieceDraft = {
   collection: string;
   notes: string;
   status: PieceStatus;
+  /**
+   * Na edição: retrato da peça quando o rascunho começou. Se a peça mudou
+   * depois (venda, preço, outra edição), o rascunho é descartado para não
+   * sobrescrever dados mais novos.
+   */
+  base?: string;
 };
+
+/** Retrato dos campos editáveis da peça, para saber se ela mudou. */
+export function pieceFingerprint(piece: StorePiece): string {
+  return JSON.stringify([
+    piece.name,
+    piece.photoUri,
+    piece.size,
+    piece.categoryId,
+    piece.brandId,
+    piece.condition,
+    piece.style,
+    piece.acquisitionPrice,
+    piece.quantity,
+    piece.acquisitionPlace,
+    piece.acquisitionDate,
+    piece.collection,
+    piece.notes,
+    piece.status,
+  ]);
+}
 
 export function pieceDraftKey(
   ownerId: string,
@@ -49,6 +80,7 @@ function isPieceDraft(value: unknown): value is PieceDraft {
       'collection',
       'notes',
     ].every((field) => typeof draft[field] === 'string') &&
+    (draft.base === undefined || typeof draft.base === 'string') &&
     isPieceCondition(draft.condition) &&
     isPieceStyle(draft.style) &&
     ['available', 'reserved', 'clearance', 'sold'].includes(
