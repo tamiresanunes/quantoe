@@ -18,9 +18,21 @@ import type {
   CreateStoreInput,
   MovePieceInput,
   PricingPieceInput,
+  StoreAlerts,
   StoreService,
 } from '@/services/contracts/store-service';
+import { inventoryAlerts } from '@/features/inventory/inventory-alerts';
+import { calculateInventoryIndicators } from '@/features/inventory/inventory-indicators';
+import { searchPiecesLocally } from '@/features/inventory/piece-search';
+import {
+  minimumStockForPiece,
+  stockAlertForPiece,
+} from '@/features/inventory/stock-alerts';
+import { calculatePricing } from '@/features/inventory/pricing';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
+import { mockBrandService } from '@/services/mock/mock-brand-service';
+// Import circular (categorias também usam as lojas): só é lido dentro das funções.
+import { mockCategoryService } from '@/services/mock/mock-category-service';
 import type { Store, StorePiece } from '@/types/models';
 
 const stores: Store[] = mockStores.map((store) => ({ ...store }));
@@ -198,6 +210,14 @@ export const mockStoreService: StoreService = {
       ...saved,
     ].map((piece) => ({ ...piece }));
   },
+  async searchPieces(ownerId, storeId, criteria) {
+    const [pieces, brands, categories] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockBrandService.list(ownerId),
+      mockCategoryService.list(ownerId),
+    ]);
+    return searchPiecesLocally(pieces, criteria, { brands, categories });
+  },
   async nextPieceCode(ownerId) {
     await requireOwner(ownerId);
     return formatPieceCode((await readSequence(ownerId)) + 1);
@@ -237,7 +257,7 @@ export const mockStoreService: StoreService = {
     const piece: StorePiece = {
       id: `piece-${ownerId}-${sequence}`,
       storeId,
-      categoryId: '',
+      categoryId: input.categoryId,
       name: name.trim(),
       code: formatPieceCode(sequence),
       brandId: input.brandId,
@@ -255,6 +275,19 @@ export const mockStoreService: StoreService = {
       throw new Error('Não foi possível cadastrar a peça avulsa.');
     }
     return { ...piece };
+  },
+  async previewPricing(ownerId, input) {
+    await requireOwner(ownerId);
+    const brand = (await mockBrandService.list(ownerId)).find(
+      (item) => item.id === input.brandId,
+    );
+    if (!brand) throw new Error('Selecione uma marca.');
+    return calculatePricing(
+      input.acquisitionPrice,
+      brand.tier,
+      input.condition,
+      input.style,
+    );
   },
   async pricePiece(ownerId, storeId, pieceId, input) {
     await requireOwner(ownerId);
@@ -514,6 +547,40 @@ export const mockStoreService: StoreService = {
     if (!isValidStockPreferences(parsed))
       throw new Error('As preferências salvas estão inválidas.');
     return clonePreferences(parsed);
+  },
+  async getAlerts(ownerId, storeId) {
+    const [pieces, categories, preferences] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockCategoryService.list(ownerId),
+      mockStoreService.getStockPreferences(ownerId, storeId),
+    ]);
+    const { idlePieces, lowCategories } = inventoryAlerts(
+      pieces,
+      categories,
+      preferences,
+    );
+    const pieceStock: StoreAlerts['pieceStock'] = {};
+    for (const piece of pieces) {
+      const alert = stockAlertForPiece(piece, categories, preferences);
+      if (alert)
+        pieceStock[piece.id] = {
+          alert,
+          minimum: minimumStockForPiece(piece, categories, preferences),
+        };
+    }
+    return {
+      idleDays: preferences.idleDays,
+      idlePieces,
+      lowCategories,
+      pieceStock,
+    };
+  },
+  async getIndicators(ownerId, storeId) {
+    const [pieces, categories] = await Promise.all([
+      mockStoreService.listPieces(ownerId, storeId),
+      mockCategoryService.list(ownerId),
+    ]);
+    return calculateInventoryIndicators(pieces, categories);
   },
   async saveStockPreferences(ownerId, storeId, preferences) {
     await requireOwner(ownerId);

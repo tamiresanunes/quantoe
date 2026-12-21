@@ -26,15 +26,19 @@ import {
   isPieceStyle,
   stylesList,
 } from '@/features/inventory/piece-attributes';
-import { calculatePricing } from '@/features/inventory/pricing';
 import { useStores } from '@/features/stores/store-context';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
-import type { PieceCondition, PieceStyle, StorePiece } from '@/types/models';
+import type {
+  Category,
+  PieceCondition,
+  PieceStyle,
+  StorePiece,
+} from '@/types/models';
+import { brandService, categoryService, storeService } from '@/services';
 
 function parseMoney(value: string) {
   const raw = value.trim().replace(/\s|R\$/g, '');
@@ -57,6 +61,8 @@ export default function PricePieceScreen() {
   const [name, setName] = useState('');
   const [brands, setBrands] = useState<Brand[]>([]);
   const [brandId, setBrandId] = useState('');
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryId, setCategoryId] = useState('');
   const [condition, setCondition] = useState<PieceCondition>('excellent');
   const [style, setStyle] = useState<PieceStyle>('social');
   const [acquisitionPrice, setAcquisitionPrice] = useState('');
@@ -67,10 +73,11 @@ export default function PricePieceScreen() {
   useEffect(() => {
     if (!user) return;
     let active = true;
-    mockBrandService
-      .list(user.id)
-      .then((items) => {
-        if (active) setBrands(items);
+    Promise.all([brandService.list(user.id), categoryService.list(user.id)])
+      .then(([items, nextCategories]) => {
+        if (!active) return;
+        setBrands(items);
+        setCategories(nextCategories);
       })
       .catch(() => {
         if (active) setError('Não foi possível carregar as marcas.');
@@ -132,29 +139,42 @@ export default function PricePieceScreen() {
       return setError('Selecione uma peça do estoque.');
     if (mode === 'quick' && !name.trim())
       return setError('Informe o nome da peça.');
+    if (mode === 'quick' && !quickId && !categoryId)
+      return setError('Selecione a categoria da peça.');
     const brand = brands.find((item) => item.id === brandId);
     if (!brand) return setError('Selecione uma marca.');
     const cost = parseMoney(acquisitionPrice);
     if (cost === null || cost < 0)
       return setError('Informe um valor de aquisição válido.');
-    const pricing = calculatePricing(cost, brand.tier, condition, style);
-    if (pricing.suggestedPrice <= 0)
-      return setError('O preço sugerido deve ser maior que zero.');
-    const input = {
-      brandId,
-      condition,
-      style,
-      acquisitionPrice: cost,
-      salePrice: pricing.suggestedPrice,
-    };
+    if (!user) return setError('Entre na sua conta para precificar.');
     setSaving(true);
     setError(null);
     try {
+      const pricing = await storeService.previewPricing(user.id, {
+        brandId,
+        condition,
+        style,
+        acquisitionPrice: cost,
+      });
+      if (pricing.suggestedPrice <= 0) {
+        setError('O preço sugerido deve ser maior que zero.');
+        return;
+      }
+      const input = {
+        brandId,
+        condition,
+        style,
+        acquisitionPrice: cost,
+        salePrice: pricing.suggestedPrice,
+      };
       let pricedPieceId = selectedId;
       if (mode === 'quick') {
         if (quickId) pricedPieceId = quickId;
         else {
-          const piece = await createQuickPiece(name.trim(), input);
+          const piece = await createQuickPiece(name.trim(), {
+            ...input,
+            categoryId,
+          });
           setQuickId(piece.id);
           pricedPieceId = piece.id;
         }
@@ -365,6 +385,21 @@ export default function PricePieceScreen() {
                 maxLength={80}
               />
             )}
+            {mode === 'quick' ? (
+              <View style={s.fieldGroup}>
+                <Text style={s.label}>Categoria</Text>
+                {chips(
+                  categories.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  })),
+                  categoryId,
+                  (value) => {
+                    if (!quickId) setCategoryId(value);
+                  },
+                )}
+              </View>
+            ) : null}
             <Text style={s.helper}>
               A sugestão considera apenas marca, estado de conservação e estilo.
             </Text>

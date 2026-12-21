@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ComponentProps } from 'react';
 import {
   Image,
@@ -18,25 +18,13 @@ import { AppFeedback } from '@/components/app-feedback';
 import { EmptyState } from '@/components/empty-state';
 import { LoadingState } from '@/components/loading-state';
 import { useAuth } from '@/features/auth/auth-context';
-import {
-  minimumStockForPiece,
-  stockAlertForPiece,
-} from '@/features/inventory/stock-alerts';
-import { inventoryAlerts } from '@/features/inventory/inventory-alerts';
-import { calculateInventoryIndicators } from '@/features/inventory/inventory-indicators';
-import {
-  defaultStockPreferences,
-  type StockPreferences,
-} from '@/features/stores/stock-preferences';
 import { useStores } from '@/features/stores/store-context';
-import { storeService } from '@/services';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
+import { useStoreInsights } from '@/features/stores/use-store-insights';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
-import type { Category, StorePiece } from '@/types/models';
 
 const currency = (value: number) =>
   value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -51,74 +39,27 @@ export default function HomeScreen() {
   const { activeStore, activePieces, loading, error } = useStores();
   const { contentWidth } = useResponsiveLayout();
   const [query, setQuery] = useState('');
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [preferences, setPreferences] = useState<StockPreferences>(
-    defaultStockPreferences,
-  );
-  const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null);
-  const [alertsError, setAlertsError] = useState<string | null>(null);
-  const ownerId = user?.id;
-  const storeId = activeStore?.id;
-
-  useEffect(() => {
-    if (!ownerId || !storeId) return;
-    let live = true;
-    Promise.all([
-      mockCategoryService.list(ownerId),
-      storeService.getStockPreferences(ownerId, storeId),
-    ])
-      .then(([nextCategories, nextPreferences]) => {
-        if (!live) return;
-        setCategories(nextCategories);
-        setPreferences(nextPreferences);
-        setAlertsError(null);
-      })
-      .catch((cause) => {
-        if (live) {
-          setCategories([]);
-          setPreferences(defaultStockPreferences());
-          setAlertsError(
-            cause instanceof Error
-              ? cause.message
-              : 'Não foi possível carregar os alertas.',
-          );
-        }
-      })
-      .finally(() => {
-        if (live) setLoadedStoreId(storeId);
-      });
-    return () => {
-      live = false;
-    };
-  }, [ownerId, storeId]);
-
+  const insights = useStoreInsights({ alerts: true, indicators: true });
+  const alertsError = insights.error;
   const firstName = user?.name.trim().split(/\s+/)[0] || 'você';
-  const inventoryIndicators = calculateInventoryIndicators(
-    activePieces,
-    categories,
-  );
-  const inventoryValue = inventoryIndicators.potentialSale;
+  const inventoryValue = insights.indicators?.potentialSale ?? 0;
+  const totalPieces = insights.indicators?.totalPieces ?? 0;
+  const pieceStock = insights.alerts?.pieceStock ?? {};
   const alerts = activePieces
-    .map((piece) => ({
-      piece,
-      kind: stockAlertForPiece(piece, categories, preferences),
-    }))
-    .filter(
-      (item): item is { piece: StorePiece; kind: 'exhausted' | 'low' } =>
-        item.kind !== null,
-    )
-    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'exhausted' ? -1 : 1));
+    .filter((piece) => pieceStock[piece.id])
+    .map((piece) => ({ piece, ...pieceStock[piece.id] }))
+    .sort((a, b) =>
+      a.alert === b.alert ? 0 : a.alert === 'exhausted' ? -1 : 1,
+    );
   const exhaustedCount = alerts.filter(
-    (item) => item.kind === 'exhausted',
+    (item) => item.alert === 'exhausted',
   ).length;
-  const lowCount = alerts.filter((item) => item.kind === 'low').length;
-  const alertSummary = inventoryAlerts(activePieces, categories, preferences);
+  const lowCount = alerts.filter((item) => item.alert === 'low').length;
   const alertCount =
     alerts.length +
-    alertSummary.idlePieces.length +
-    alertSummary.lowCategories.length;
-  const isLoading =
-    loading || (!!activeStore && loadedStoreId !== activeStore.id);
+    (insights.alerts?.idlePieces.length ?? 0) +
+    (insights.alerts?.lowCategories.length ?? 0);
+  const isLoading = loading || insights.loading;
 
   function searchInventory() {
     router.push({ pathname: '/inventory', params: { query: query.trim() } });
@@ -216,12 +157,7 @@ export default function HomeScreen() {
           ) : (
             <>
               {alertsError ? (
-                <AppFeedback
-                  compact
-                  variant="error"
-                  title={alertsError}
-                  onDismiss={() => setAlertsError(null)}
-                />
+                <AppFeedback compact variant="error" title={alertsError} />
               ) : null}
               <Pressable
                 accessibilityRole="button"
@@ -232,9 +168,8 @@ export default function HomeScreen() {
                 <Text style={s.valueLabel}>VALOR EM ESTOQUE</Text>
                 <Text style={s.value}>{currency(inventoryValue)}</Text>
                 <Text style={s.valueMeta}>
-                  {inventoryIndicators.totalPieces}{' '}
-                  {inventoryIndicators.totalPieces === 1 ? 'peça' : 'peças'}　
-                  Vendas na semana: —
+                  {totalPieces} {totalPieces === 1 ? 'peça' : 'peças'}　 Vendas
+                  na semana: —
                 </Text>
               </Pressable>
 
@@ -320,64 +255,68 @@ export default function HomeScreen() {
                 </Pressable>
               </View>
               {alerts.length ? (
-                alerts.slice(0, 3).map(({ piece, kind }, index) => (
-                  <Pressable
-                    key={piece.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Ver ${piece.name}`}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/inventory/detail',
-                        params: { pieceId: piece.id },
-                      })
-                    }
-                    style={s.alertCard}
-                  >
-                    <View
-                      style={[
-                        s.alertPhoto,
-                        {
-                          backgroundColor: [
-                            colors.brand.clay,
-                            colors.border.default,
-                            colors.brand.terracotta,
-                          ][index % 3],
-                        },
-                      ]}
+                alerts
+                  .slice(0, 3)
+                  .map(({ piece, alert: kind, minimum }, index) => (
+                    <Pressable
+                      key={piece.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver ${piece.name}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/inventory/detail',
+                          params: { pieceId: piece.id },
+                        })
+                      }
+                      style={s.alertCard}
                     >
-                      {piece.photoUri ? (
-                        <Image
-                          source={{ uri: piece.photoUri }}
-                          style={s.alertImage}
-                        />
-                      ) : (
-                        <SymbolView
-                          name={{
-                            ios: 'tshirt.fill',
-                            android: 'checkroom',
-                            web: 'checkroom',
-                          }}
-                          size={24}
-                          tintColor={colors.border.strong}
-                        />
-                      )}
-                    </View>
-                    <View style={s.alertCopy}>
-                      <Text numberOfLines={1} style={s.alertName}>
-                        {piece.name}
+                      <View
+                        style={[
+                          s.alertPhoto,
+                          {
+                            backgroundColor: [
+                              colors.brand.clay,
+                              colors.border.default,
+                              colors.brand.terracotta,
+                            ][index % 3],
+                          },
+                        ]}
+                      >
+                        {piece.photoUri ? (
+                          <Image
+                            source={{ uri: piece.photoUri }}
+                            style={s.alertImage}
+                          />
+                        ) : (
+                          <SymbolView
+                            name={{
+                              ios: 'tshirt.fill',
+                              android: 'checkroom',
+                              web: 'checkroom',
+                            }}
+                            size={24}
+                            tintColor={colors.border.strong}
+                          />
+                        )}
+                      </View>
+                      <View style={s.alertCopy}>
+                        <Text numberOfLines={1} style={s.alertName}>
+                          {piece.name}
+                        </Text>
+                        <Text style={s.alertMeta}>
+                          {piece.quantity ?? '—'} un · mín. {minimum}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          s.alertBadge,
+                          kind === 'low' && s.alertBadgeLow,
+                        ]}
+                      >
+                        {kind === 'exhausted' ? 'ESGOTADO' : 'ESTOQUE BAIXO'}
                       </Text>
-                      <Text style={s.alertMeta}>
-                        {piece.quantity ?? '—'} un · mín.{' '}
-                        {minimumStockForPiece(piece, categories, preferences)}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[s.alertBadge, kind === 'low' && s.alertBadgeLow]}
-                    >
-                      {kind === 'exhausted' ? 'ESGOTADO' : 'ESTOQUE BAIXO'}
-                    </Text>
-                  </Pressable>
-                ))
+                    </Pressable>
+                  ))
               ) : (
                 <Text style={s.noAlerts}>
                   Nenhuma peça precisa de atenção agora.

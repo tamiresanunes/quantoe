@@ -32,10 +32,7 @@ import {
   type PieceDraft,
 } from '@/features/inventory/piece-draft';
 import { useStores } from '@/features/stores/store-context';
-import { systemBrands } from '@/mocks/fixtures/brands';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
-import { storeService } from '@/services';
+import { brandService, categoryService, storeService } from '@/services';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
@@ -46,7 +43,9 @@ import type {
   PieceCondition,
   PieceStatus,
   PieceStyle,
+  StorePiece,
 } from '@/types/models';
+import { ImageUploadError } from '@/services/image-upload-error';
 
 const statuses: { value: PieceStatus; label: string }[] = [
   { value: 'available', label: 'Livre' },
@@ -54,8 +53,6 @@ const statuses: { value: PieceStatus; label: string }[] = [
   { value: 'clearance', label: 'Liquidação' },
   { value: 'sold', label: 'Vendida' },
 ];
-const defaultBrandId =
-  systemBrands.find((brand) => brand.tier === 'other')?.id ?? '';
 
 function todayPtBr() {
   const date = new Date();
@@ -109,7 +106,8 @@ export default function NewPieceScreen() {
   const [name, setName] = useState('');
   const [size, setSize] = useState('');
   const [categoryId, setCategoryId] = useState('');
-  const [brandId, setBrandId] = useState(defaultBrandId);
+  // Sem marca salva, a tela escolhe "Desconhecida / Outra" ao carregar as marcas.
+  const [brandId, setBrandId] = useState('');
   const [condition, setCondition] = useState<PieceCondition>('excellent');
   const [style, setStyle] = useState<PieceStyle>('casual');
   const [acquisitionPrice, setAcquisitionPrice] = useState('');
@@ -140,7 +138,7 @@ export default function NewPieceScreen() {
         setName(draft?.name ?? previous?.name ?? '');
         setSize(draft?.size ?? previous?.size ?? '');
         setCategoryId(draft?.categoryId ?? previous?.categoryId ?? '');
-        setBrandId(draft?.brandId ?? previous?.brandId ?? defaultBrandId);
+        setBrandId(draft?.brandId ?? previous?.brandId ?? '');
         setCondition(draft?.condition ?? previous?.condition ?? 'excellent');
         setStyle(draft?.style ?? previous?.style ?? 'casual');
         setAcquisitionPrice(
@@ -224,8 +222,8 @@ export default function NewPieceScreen() {
       if (!user) return;
       let live = true;
       Promise.all([
-        mockCategoryService.list(user.id),
-        mockBrandService.list(user.id),
+        categoryService.list(user.id),
+        brandService.list(user.id),
         storeService.nextPieceCode(user.id),
       ])
         .then(([nextCategories, nextBrands, nextCode]) => {
@@ -333,13 +331,31 @@ export default function NewPieceScreen() {
         notes: notes.trim(),
         status,
       };
-      const piece = editId
-        ? await updatePiece(editId, input)
-        : await createPiece(input);
+      let piece: StorePiece;
+      let photoFailed = false;
+      try {
+        piece = editId
+          ? await updatePiece(editId, input)
+          : await createPiece(input);
+      } catch (cause) {
+        // A peça foi salva; só a foto falhou. O detalhe avisa sobre ela.
+        if (!(cause instanceof ImageUploadError)) throw cause;
+        piece = cause.saved as StorePiece;
+        photoFailed = true;
+      }
       savedRef.current = true;
       await pendingDraftWrites.current.catch(() => undefined);
       if (draftKey) await removePieceDraft(draftKey).catch(() => undefined);
-      if (thenPrice)
+      if (photoFailed)
+        router.replace({
+          pathname: '/inventory/detail',
+          params: {
+            pieceId: piece.id,
+            saved: editId ? 'updated' : 'created',
+            photoFailed: '1',
+          },
+        });
+      else if (thenPrice)
         router.replace({
           pathname: '/inventory/price',
           params: { pieceId: piece.id },

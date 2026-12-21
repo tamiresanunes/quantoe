@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,11 +21,13 @@ import { AppFeedback } from '@/components/app-feedback';
 import { AppTextField } from '@/components/app-text-field';
 import { useAuth } from '@/features/auth/auth-context';
 import { isValidEmail } from '@/features/auth/validation';
+import { ImageUploadError } from '@/services/image-upload-error';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
+import type { User } from '@/types/models';
 
 export default function EditProfileScreen() {
   const { heroHeight, heroCardTop, contentWidth, cardPadding } =
@@ -31,6 +35,9 @@ export default function EditProfileScreen() {
   const { user, updateProfile } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(
+    user?.photoUrl ?? null,
+  );
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -64,6 +71,27 @@ export default function EditProfileScreen() {
           : undefined
       : undefined;
 
+  async function handlePickPhoto() {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]) {
+        setPhotoUrl(result.assets[0].uri);
+        setNotice(null);
+      }
+    } catch {
+      setNotice({
+        variant: 'error',
+        title: 'Não foi possível escolher a foto',
+        message: 'Tente novamente.',
+      });
+    }
+  }
+
   async function handleSave() {
     setSubmitted(true);
     setNotice(null);
@@ -79,6 +107,7 @@ export default function EditProfileScreen() {
       await updateProfile({
         name: name.trim(),
         email: email.trim(),
+        photoUrl,
         currentPassword: currentPassword || undefined,
         newPassword: newPassword || undefined,
       });
@@ -91,6 +120,19 @@ export default function EditProfileScreen() {
         message: 'Suas alterações foram salvas.',
       });
     } catch (cause) {
+      if (cause instanceof ImageUploadError) {
+        // Nome, e-mail e senha foram salvos; só a foto falhou.
+        setPhotoUrl((cause.saved as User).photoUrl);
+        setCurrentPassword('');
+        setNewPassword('');
+        setSubmitted(false);
+        setNotice({
+          variant: 'error',
+          title: 'Dados salvos, mas a foto não foi enviada',
+          message: cause.message,
+        });
+        return;
+      }
       setNotice({
         variant: 'error',
         title: 'Não foi possível salvar',
@@ -184,6 +226,57 @@ export default function EditProfileScreen() {
               />
             ) : null}
             <View style={[styles.card, { padding: cardPadding }]}>
+              <View style={styles.photoRow}>
+                <Pressable
+                  accessibilityHint="Abre a biblioteca de imagens"
+                  accessibilityLabel={
+                    photoUrl
+                      ? 'Alterar foto de perfil'
+                      : 'Escolher foto de perfil'
+                  }
+                  accessibilityRole="button"
+                  onPress={handlePickPhoto}
+                  disabled={saving}
+                  style={styles.photoButton}
+                >
+                  {photoUrl ? (
+                    <Image
+                      source={{ uri: photoUrl }}
+                      style={styles.photoPreview}
+                    />
+                  ) : (
+                    <View pointerEvents="none">
+                      <SymbolView
+                        name={{
+                          ios: 'camera',
+                          android: 'photo_camera',
+                          web: 'photo_camera',
+                        }}
+                        size={20}
+                        tintColor={colors.action.secondary}
+                      />
+                    </View>
+                  )}
+                </Pressable>
+                <View style={styles.photoCopy}>
+                  <Text style={styles.label}>Foto de perfil</Text>
+                  <Text style={styles.photoHint}>
+                    {photoUrl
+                      ? 'Toque na foto para trocar. Ela é salva ao tocar em Salvar.'
+                      : 'Toque no círculo para escolher uma imagem (JPG, PNG ou WEBP, até 5 MB).'}
+                  </Text>
+                  {photoUrl ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPhotoUrl(null)}
+                      disabled={saving}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.removePhoto}>Remover foto</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
               <AppTextField
                 label="Nome"
                 value={name}
@@ -317,4 +410,30 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   saveButton: { minHeight: 38, marginTop: 4, borderRadius: 12 },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  photoButton: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border.selected,
+    backgroundColor: colors.surface.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  photoPreview: { width: 64, height: 64, borderRadius: 32 },
+  photoCopy: { flex: 1, gap: 3 },
+  photoHint: {
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 10,
+    lineHeight: 14,
+    color: colors.text.secondary,
+  },
+  removePhoto: {
+    fontFamily: fontFamilies.sansSemiBold,
+    fontSize: 11,
+    color: colors.action.secondary,
+  },
 });

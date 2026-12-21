@@ -7,22 +7,15 @@ import {
 import { mockCategories } from '@/mocks/fixtures/categories';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
 import { mockStoreService } from '@/services/mock/mock-store-service';
-import type { Category, CategoryIcon } from '@/types/models';
+import type { Category } from '@/types/models';
 
-export type CreateCategoryInput = {
-  name: string;
-  icon: CategoryIcon;
-  color: string;
-  minimumStock: number;
-  description: string;
-};
+import {
+  CategoryNameError,
+  type CategoryService,
+  type CreateCategoryInput,
+} from '@/services/contracts/catalog-service';
 
-export class CategoryNameError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'CategoryNameError';
-  }
-}
+export { CategoryNameError, type CreateCategoryInput };
 
 function key(ownerId: string) {
   return `@quantoe/categories/v1/${encodeURIComponent(ownerId)}`;
@@ -111,7 +104,7 @@ function validatedName(
   return trimmed;
 }
 
-export const mockCategoryService = {
+export const mockCategoryService: CategoryService = {
   list: read,
   async create(ownerId: string, input: CreateCategoryInput) {
     const categories = await read(ownerId);

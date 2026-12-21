@@ -22,16 +22,14 @@ import {
   categoryIcons,
 } from '@/features/categories/category-options';
 import { useAuth } from '@/features/auth/auth-context';
-import {
-  CategoryNameError,
-  mockCategoryService,
-} from '@/services/mock/mock-category-service';
+import { CategoryNameError } from '@/services/contracts/catalog-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
 import type { CategoryIcon } from '@/types/models';
+import { categoryService, usesApi } from '@/services';
 
 export default function NewCategoryScreen() {
   const { fromPiece } = useLocalSearchParams<{ fromPiece?: string }>();
@@ -61,8 +59,10 @@ export default function NewCategoryScreen() {
 
   const selectedIcon =
     categoryIcons.find((item) => item.value === icon) ?? categoryIcons[0];
+  // Na API o estoque mínimo é configurado por loja, nas preferências.
   const validMinimum =
-    /^\d+$/.test(minimumStock.trim()) && Number(minimumStock.trim()) <= 999;
+    usesApi ||
+    (/^\d+$/.test(minimumStock.trim()) && Number(minimumStock.trim()) <= 999);
 
   async function save() {
     if (!user || saving) return;
@@ -74,11 +74,11 @@ export default function NewCategoryScreen() {
     }
     setSaving(true);
     try {
-      await mockCategoryService.create(user.id, {
+      await categoryService.create(user.id, {
         name,
         icon,
         color,
-        minimumStock: Number(minimumStock.trim()),
+        minimumStock: usesApi ? 0 : Number(minimumStock.trim()),
         description,
       });
       if (fromPiece === '1') {
@@ -249,19 +249,21 @@ export default function NewCategoryScreen() {
               </View>
             </View>
 
-            <AppTextField
-              label="Estoque mínimo padrão"
-              value={minimumStock}
-              onChangeText={setMinimumStock}
-              keyboardType="number-pad"
-              maxLength={10}
-              helperText="Avisa quando a categoria ficar abaixo deste total"
-              error={
-                submitted && !validMinimum
-                  ? 'Informe um número inteiro de 0 a 999.'
-                  : undefined
-              }
-            />
+            {usesApi ? null : (
+              <AppTextField
+                label="Estoque mínimo padrão"
+                value={minimumStock}
+                onChangeText={setMinimumStock}
+                keyboardType="number-pad"
+                maxLength={10}
+                helperText="Avisa quando a categoria ficar abaixo deste total"
+                error={
+                  submitted && !validMinimum
+                    ? 'Informe um número inteiro de 0 a 999.'
+                    : undefined
+                }
+              />
+            )}
 
             <AppTextField
               label="Descrição"

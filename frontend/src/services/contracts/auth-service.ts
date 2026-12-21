@@ -1,5 +1,10 @@
 import type { User } from '@/types/models';
 
+/**
+ * Fotos: um link (já salvo) ou o endereço de uma imagem escolhida no aparelho,
+ * que o serviço envia. `null` remove; omitido mantém como está.
+ * Se só o envio da foto falhar, o serviço lança ImageUploadError com o usuário salvo.
+ */
 export interface SignUpInput {
   name: string;
   email: string;
@@ -10,6 +15,7 @@ export interface SignUpInput {
 export interface UpdateProfileInput {
   name: string;
   email: string;
+  photoUrl?: string | null;
   currentPassword?: string;
   newPassword?: string;
 }

@@ -24,6 +24,18 @@ import type {
   CategoriesRepository,
   CategoryRecord,
 } from '../../src/modules/categories/categories.repository.js';
+import {
+  formatPieceCode,
+  type PieceRecord,
+  type PiecesRepository,
+  type StockMovementRecord,
+} from '../../src/modules/pieces/pieces.repository.js';
+import type { AlertSettings } from '../../src/modules/alerts/alert-rules.js';
+import {
+  isImageBucket,
+  type ImageStorage,
+} from '../../src/modules/images/image-storage.js';
+import type { PreferencesRepository } from '../../src/modules/alerts/preferences.repository.js';
 import type {
   StoreRecord,
   StoresRepository,
@@ -381,6 +393,164 @@ export function createInMemoryBrandsRepository(): BrandsRepository & {
   };
 }
 
+/**
+ * Repositório de peças em memória, com a mesma numeração de códigos por usuário
+ * e os mesmos filtros do Prisma. `names` dá os nomes normalizados de marca e
+ * categoria usados na busca.
+ */
+export function createInMemoryPiecesRepository(
+  names: {
+    category?: (id: string) => string | undefined;
+    brand?: (id: string) => string | undefined;
+  } = {},
+): PiecesRepository & {
+  rows: Map<string, PieceRecord>;
+  movements: Map<string, StockMovementRecord[]>;
+} {
+  const rows = new Map<string, PieceRecord>();
+  const movements = new Map<string, StockMovementRecord[]>();
+  const sequences = new Map<string, number>();
+  let clock = Date.UTC(2026, 0, 1);
+  const tick = () => new Date((clock += 1000));
+
+  return {
+    rows,
+    movements,
+    async listByStore(storeId, filters = {}) {
+      const has = <T>(list: T[] | undefined, value: T) =>
+        !list?.length || list.includes(value);
+      const priced =
+        filters.minPriceCents !== undefined ||
+        filters.maxPriceCents !== undefined;
+      const search = filters.search;
+      const recent = (a: PieceRecord, b: PieceRecord) =>
+        b.createdAt.getTime() - a.createdAt.getTime();
+
+      return [...rows.values()]
+        .filter((row) => row.storeId === storeId)
+        .filter((row) => has(filters.categoryIds, row.categoryId))
+        .filter((row) => has(filters.brandIds, row.brandId))
+        .filter((row) => has(filters.conditions, row.condition))
+        .filter((row) => has(filters.statuses, row.status))
+        .filter((row) => {
+          if (!priced) return true;
+          const price = row.finalPriceCents;
+          return (
+            price !== null &&
+            price >= (filters.minPriceCents ?? -Infinity) &&
+            price <= (filters.maxPriceCents ?? Infinity)
+          );
+        })
+        .filter(
+          (row) =>
+            !search ||
+            normalizeName(row.name).includes(search) ||
+            row.code.toLowerCase().includes(search) ||
+            (names.brand?.(row.brandId) ?? '').includes(search) ||
+            (names.category?.(row.categoryId) ?? '').includes(search),
+        )
+        .sort((a, b) => {
+          const sort = filters.sort ?? 'recent';
+          if (sort === 'recent') return recent(a, b);
+          const pa = a.finalPriceCents;
+          const pb = b.finalPriceCents;
+          if (pa === pb) return recent(a, b);
+          if (pa === null) return 1;
+          if (pb === null) return -1;
+          return sort === 'price_asc' ? pa - pb : pb - pa;
+        })
+        .map((row) => ({ ...row }));
+    },
+    async findById(id) {
+      const row = rows.get(id);
+      return row ? { ...row } : null;
+    },
+    async listMovements(pieceId) {
+      return [...(movements.get(pieceId) ?? [])];
+    },
+    async create(ownerId, data) {
+      const sequence = (sequences.get(ownerId) ?? 0) + 1;
+      sequences.set(ownerId, sequence);
+      const now = tick();
+      const row: PieceRecord = {
+        ...data,
+        id: randomUUID(),
+        code: formatPieceCode(sequence),
+        createdAt: now,
+        updatedAt: now,
+      };
+      rows.set(row.id, row);
+      return { ...row };
+    },
+    async update(id, data) {
+      const current = rows.get(id);
+      if (!current) throw new Error(`Peça ${id} não existe`);
+      const next = { ...current, ...data, updatedAt: tick() };
+      rows.set(id, next);
+      return { ...next };
+    },
+    async delete(id) {
+      rows.delete(id);
+      movements.delete(id);
+    },
+    async listUnsoldByBrand(brandId) {
+      return [...rows.values()]
+        .filter((row) => row.brandId === brandId && row.status !== 'sold')
+        .map((row) => ({ ...row }));
+    },
+    async setSuggestedPrices(updates) {
+      for (const { id, suggestedPriceCents } of updates) {
+        const current = rows.get(id);
+        if (current) rows.set(id, { ...current, suggestedPriceCents });
+      }
+    },
+    async applyMovement(pieceId, expectedQuantity, next, movement) {
+      const current = rows.get(pieceId);
+      if (!current || current.quantity !== expectedQuantity) return null;
+      const updated = { ...current, ...next, updatedAt: tick() };
+      rows.set(pieceId, updated);
+      movements.set(pieceId, [
+        ...(movements.get(pieceId) ?? []),
+        {
+          ...movement,
+          id: randomUUID(),
+          balanceAfter: next.quantity,
+          createdAt: tick(),
+        },
+      ]);
+      return { ...updated };
+    },
+  };
+}
+
+/** Preferências de alerta em memória, por loja. */
+export function createInMemoryPreferencesRepository(): PreferencesRepository & {
+  settings: Map<string, AlertSettings>;
+  minimums: Map<string, Map<string, number>>;
+} {
+  const settings = new Map<string, AlertSettings>();
+  const minimums = new Map<string, Map<string, number>>();
+  return {
+    settings,
+    minimums,
+    async get(storeId) {
+      return {
+        settings: settings.has(storeId) ? { ...settings.get(storeId)! } : null,
+        minimums: new Map(minimums.get(storeId) ?? []),
+      };
+    },
+    async save(storeId, data) {
+      settings.set(storeId, { ...data.settings });
+      const own = new Map(minimums.get(storeId) ?? []);
+      for (const categoryId of data.clearMinimums) own.delete(categoryId);
+      for (const { categoryId, minimum } of data.setMinimums) {
+        own.set(categoryId, minimum);
+      }
+      minimums.set(storeId, own);
+    },
+  };
+}
+
 /** Cadastra um usuário pela API e devolve o perfil e o cabeçalho de autorização. */
 export async function registerUser(
   app: FastifyInstance,
@@ -401,6 +571,36 @@ export async function registerUser(
   };
 }
 
+export const TEST_STORAGE_URL = 'https://storage.test/public/';
+
+/** Storage de imagens em memória. `files` usa a chave `<bucket>/<caminho>`. */
+export function createInMemoryImageStorage(): ImageStorage & {
+  files: Map<string, { data: Buffer; contentType: string }>;
+  failRemovals: boolean;
+} {
+  const files = new Map<string, { data: Buffer; contentType: string }>();
+  const storage = {
+    files,
+    failRemovals: false,
+    async upload({ bucket, path, data, contentType }) {
+      files.set(`${bucket}/${path}`, { data, contentType });
+      return `${TEST_STORAGE_URL}${bucket}/${path}`;
+    },
+    locate(url) {
+      if (!url.startsWith(TEST_STORAGE_URL)) return null;
+      const [bucket, ...rest] = url.slice(TEST_STORAGE_URL.length).split('/');
+      return bucket && isImageBucket(bucket)
+        ? { bucket, path: rest.join('/') }
+        : null;
+    },
+    async remove(bucket, paths) {
+      if (storage.failRemovals) throw new Error('Storage indisponível');
+      for (const path of paths) files.delete(`${bucket}/${path}`);
+    },
+  } satisfies ImageStorage & { files: unknown; failRemovals: boolean };
+  return storage;
+}
+
 export type TestContext = {
   app: FastifyInstance;
   auth: ReturnType<typeof createFakeAuthProvider>;
@@ -408,17 +608,30 @@ export type TestContext = {
   stores: ReturnType<typeof createInMemoryStoresRepository>;
   categories: ReturnType<typeof createInMemoryCategoriesRepository>;
   brands: ReturnType<typeof createInMemoryBrandsRepository>;
+  pieces: ReturnType<typeof createInMemoryPiecesRepository>;
+  preferences: ReturnType<typeof createInMemoryPreferencesRepository>;
+  images: ReturnType<typeof createInMemoryImageStorage>;
 };
 
 /** Monta a API com provedor de auth, verificador de token e repositórios de teste. */
 export async function buildTestApp(
-  options: { prisma?: PrismaClient } = {},
+  options: {
+    prisma?: PrismaClient;
+    today?: () => string;
+    corsOrigins?: string[];
+  } = {},
 ): Promise<TestContext> {
   const auth = createFakeAuthProvider();
   const users = createInMemoryUsersRepository();
   const stores = createInMemoryStoresRepository();
   const categories = createInMemoryCategoriesRepository();
   const brands = createInMemoryBrandsRepository();
+  const pieces = createInMemoryPiecesRepository({
+    category: (id) => categories.rows.get(id)?.normalizedName,
+    brand: (id) => brands.rows.get(id)?.normalizedName,
+  });
+  const preferences = createInMemoryPreferencesRepository();
+  const images = createInMemoryImageStorage();
   const app = await buildApp({
     prisma: options.prisma ?? fakePrisma(),
     auth: {
@@ -428,7 +641,20 @@ export async function buildTestApp(
         jwtSecret: TEST_JWT_SECRET,
       }),
     },
-    repositories: { users, stores, categories, brands },
+    repositories: { users, stores, categories, brands, pieces, preferences },
+    imageStorage: images,
+    ...(options.today ? { today: options.today } : {}),
+    ...(options.corsOrigins ? { corsOrigins: options.corsOrigins } : {}),
   });
-  return { app, auth, users, stores, categories, brands };
+  return {
+    app,
+    auth,
+    users,
+    stores,
+    categories,
+    brands,
+    pieces,
+    preferences,
+    images,
+  };
 }

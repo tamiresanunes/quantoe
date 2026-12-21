@@ -26,14 +26,13 @@ import {
   styleLabels,
 } from '@/features/inventory/piece-attributes';
 import { useStores } from '@/features/stores/store-context';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies } from '@/theme/typography';
 import type { Category, PieceStatus, StorePiece } from '@/types/models';
+import { brandService, categoryService } from '@/services';
 
 const statusLabels: Record<PieceStatus, string> = {
   available: 'Livre',
@@ -79,9 +78,10 @@ function missingFields(
 }
 
 export default function PieceDetailScreen() {
-  const { pieceId, saved, priced, moved } = useLocalSearchParams<{
+  const { pieceId, saved, priced, moved, photoFailed } = useLocalSearchParams<{
     pieceId?: string;
     saved?: string;
+    photoFailed?: string;
     priced?: string;
     moved?: string;
   }>();
@@ -103,10 +103,7 @@ export default function PieceDetailScreen() {
   useEffect(() => {
     if (!user) return;
     let live = true;
-    Promise.all([
-      mockCategoryService.list(user.id),
-      mockBrandService.list(user.id),
-    ])
+    Promise.all([categoryService.list(user.id), brandService.list(user.id)])
       .then(([nextCategories, nextBrands]) => {
         if (!live) return;
         setCategories(nextCategories);
@@ -210,7 +207,19 @@ export default function PieceDetailScreen() {
             />
           ) : (
             <>
-              {notice ? (
+              {notice && photoFailed === '1' ? (
+                <AppFeedback
+                  compact
+                  variant="error"
+                  title={
+                    saved === 'updated'
+                      ? 'Peça atualizada, mas a foto não foi enviada'
+                      : 'Peça cadastrada, mas a foto não foi enviada'
+                  }
+                  message="Edite a peça para tentar enviar a foto de novo."
+                  onDismiss={() => setNotice(false)}
+                />
+              ) : notice ? (
                 <AppFeedback
                   compact
                   variant="success"

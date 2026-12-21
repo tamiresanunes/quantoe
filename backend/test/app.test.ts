@@ -124,3 +124,46 @@ describe('tratamento de erros', () => {
     expect(response.json().error.code).toBe('NOT_FOUND');
   });
 });
+
+describe('CORS', () => {
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])(
+    'libera %s para a origem configurada (app no navegador)',
+    async (method) => {
+      app = (await buildTestApp({ corsOrigins: ['http://localhost:8081'] }))
+        .app;
+
+      const response = await app.inject({
+        method: 'OPTIONS',
+        url: '/me',
+        headers: {
+          origin: 'http://localhost:8081',
+          'access-control-request-method': method,
+          'access-control-request-headers': 'authorization,content-type',
+        },
+      });
+
+      expect(response.statusCode).toBe(204);
+      expect(response.headers['access-control-allow-origin']).toBe(
+        'http://localhost:8081',
+      );
+      expect(
+        String(response.headers['access-control-allow-methods']).split(/,\s*/),
+      ).toContain(method);
+    },
+  );
+
+  it('não libera origens desconhecidas', async () => {
+    app = (await buildTestApp({ corsOrigins: ['http://localhost:8081'] })).app;
+
+    const response = await app.inject({
+      method: 'OPTIONS',
+      url: '/me',
+      headers: {
+        origin: 'https://outro-site.example',
+        'access-control-request-method': 'PATCH',
+      },
+    });
+
+    expect(response.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});

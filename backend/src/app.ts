@@ -33,6 +33,26 @@ import {
 } from './modules/categories/categories.repository.js';
 import { categoriesRoutes } from './modules/categories/categories.routes.js';
 import { createCategoriesService } from './modules/categories/categories.service.js';
+import {
+  createPrismaPiecesRepository,
+  type PiecesRepository,
+} from './modules/pieces/pieces.repository.js';
+import { piecesRoutes } from './modules/pieces/pieces.routes.js';
+import { createPiecesService } from './modules/pieces/pieces.service.js';
+import { alertsRoutes } from './modules/alerts/alerts.routes.js';
+import {
+  createIndicatorsService,
+  indicatorsRoutes,
+} from './modules/indicators/indicators.routes.js';
+import { createAlertsService } from './modules/alerts/alerts.service.js';
+import {
+  createPrismaPreferencesRepository,
+  type PreferencesRepository,
+} from './modules/alerts/preferences.repository.js';
+import type { ImageStorage } from './modules/images/image-storage.js';
+import { imagesRoutes } from './modules/images/images.routes.js';
+import { createImagesService } from './modules/images/images.service.js';
+import { pricingRoutes } from './modules/pricing/pricing.routes.js';
 import { registerAuthentication } from './plugins/authenticate.js';
 import { registerErrorHandler } from './plugins/error-handler.js';
 
@@ -54,7 +74,16 @@ export type BuildAppOptions = {
     stores?: StoresRepository;
     categories?: CategoriesRepository;
     brands?: BrandsRepository;
+    pieces?: PiecesRepository;
+    preferences?: PreferencesRepository;
   };
+  /**
+   * Onde guardar fotos de perfil, logos e fotos das peças (Supabase Storage em
+   * produção). Sem ele, as rotas de envio de imagem não são registradas.
+   */
+  imageStorage?: ImageStorage;
+  /** Data de hoje (YYYY-MM-DD) para os alertas. Por padrão, o dia em São Paulo. */
+  today?: () => string;
   corsOrigins?: string[];
   logger?: FastifyServerOptions['logger'];
 };
@@ -74,9 +103,15 @@ export async function buildApp(
 
   await app.register(cors, {
     origin: options.corsOrigins?.length ? options.corsOrigins : false,
+    // O padrão do @fastify/cors libera só GET, HEAD e POST: sem isto, o app
+    // no navegador não consegue editar, mudar status nem excluir.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
   });
 
   const repositories = options.repositories ?? {};
+  const images = options.imageStorage
+    ? createImagesService({ storage: options.imageStorage, logger: app.log })
+    : undefined;
   const users =
     repositories.users ?? createPrismaUsersRepository(options.prisma);
   const categoriesService = createCategoriesService(
@@ -84,17 +119,50 @@ export async function buildApp(
   );
   const brandsService = createBrandsService(
     repositories.brands ?? createPrismaBrandsRepository(options.prisma),
+    {
+      // piecesService é criado abaixo; o gancho só roda depois da montagem.
+      onTierChanged: (brand) => piecesService.recalculateBrand(brand),
+    },
   );
   const authService = createAuthService({
     provider: options.auth.provider,
     users,
     logger: app.log,
     onProfileCreated: (userId) => categoriesService.createDefaults(userId),
+    ...(images ? { images } : {}),
   });
 
+  const piecesRepository =
+    repositories.pieces ?? createPrismaPiecesRepository(options.prisma);
   const storesService = createStoresService(
     repositories.stores ?? createPrismaStoresRepository(options.prisma),
+    images
+      ? {
+          images,
+          listPiecePhotos: async (storeId) =>
+            (await piecesRepository.listByStore(storeId)).map(
+              (piece) => piece.photoUrl,
+            ),
+        }
+      : {},
   );
+  const piecesService = createPiecesService({
+    pieces: piecesRepository,
+    stores: storesService,
+    categories: categoriesService,
+    brands: brandsService,
+    ...(images ? { images } : {}),
+  });
+
+  const alertsService = createAlertsService({
+    preferences:
+      repositories.preferences ??
+      createPrismaPreferencesRepository(options.prisma),
+    pieces: piecesRepository,
+    stores: storesService,
+    categories: categoriesService,
+    ...(options.today ? { today: options.today } : {}),
+  });
 
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));
@@ -102,6 +170,28 @@ export async function buildApp(
   await app.register(storesRoutes(storesService, authService));
   await app.register(categoriesRoutes(categoriesService, authService));
   await app.register(brandsRoutes(brandsService, authService));
+  await app.register(piecesRoutes(piecesService));
+  if (images) {
+    await app.register(
+      imagesRoutes({
+        images,
+        auth: authService,
+        stores: storesService,
+        pieces: piecesService,
+      }),
+    );
+  }
+  await app.register(pricingRoutes(piecesService));
+  await app.register(alertsRoutes(alertsService));
+  await app.register(
+    indicatorsRoutes(
+      createIndicatorsService({
+        pieces: piecesRepository,
+        stores: storesService,
+        categories: categoriesService,
+      }),
+    ),
+  );
 
   return app;
 }

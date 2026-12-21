@@ -39,6 +39,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | Script | O que faz |
 | --- | --- |
 | `npm run dev` | Sobe a API com recarga automática (tsx) |
+| `npm run dev:local-auth` | Sobe a API com login local, sem Supabase (só desenvolvimento) |
 | `npm run build` / `npm start` | Compila para `dist/` e executa a versão compilada |
 | `npm test` | Roda os testes (Vitest) |
 | `npm run typecheck` | Verifica os tipos |
@@ -48,6 +49,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `npm run db:seed` | Insere as marcas predefinidas (pode ser repetido) |
 | `npm run db:generate` | Regera o cliente Prisma |
 | `npm run db:studio` | Abre o Prisma Studio |
+| `npm run storage:setup` | Cria ou ajusta os buckets de imagens no Supabase Storage |
 
 ## Variáveis de ambiente
 
@@ -61,7 +63,7 @@ Confira em `GET http://localhost:3333/health`. A resposta esperada é `{"status"
 | `NODE_ENV` | não | `development`, `test` ou `production`. |
 | `SUPABASE_URL` | sim | URL do projeto Supabase (`https://<projeto>.supabase.co`). |
 | `SUPABASE_ANON_KEY` | sim | Chave pública (anon/publishable). |
-| `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Fica só no backend, nunca no app. |
+| `SUPABASE_SERVICE_ROLE_KEY` | sim | Chave secreta (service_role/secret). Também é usada para gravar e apagar imagens no Storage. Fica só no backend, nunca no app. |
 | `SUPABASE_JWT_SECRET` | não | Só para projetos que ainda assinam tokens com o "Legacy JWT secret" (HS256). Sem ela, a API valida os tokens pelas chaves públicas (JWKS) do projeto. |
 | `PASSWORD_RESET_REDIRECT_URL` | não | Página aberta pelo link do e-mail de redefinição de senha. |
 | `TEST_DATABASE_URL` | não | Banco usado pelos testes de integração (`*.int.test.ts`). Sem ela, esses testes são pulados. |
@@ -108,15 +110,88 @@ A identidade fica no **Supabase Auth**; o perfil (nome, e-mail, foto) fica na ta
 
 - E-mail é guardado em minúsculas e é único (`409 CONFLICT` se já existir).
 - Senha com 8 a 72 caracteres (o mesmo mínimo do app; 72 é o limite do Supabase).
-- `photoUrl` precisa ser uma URL `http(s)`. O envio da imagem para o Storage será tratado na integração (#25).
+- A foto de perfil é enviada pela rota `PUT /me/photo` (veja [Imagens](#imagens-rf01-rf02-rf03-rf06)). O campo `photoUrl` no JSON ainda aceita uma URL `http(s)` ou `null`.
 - O id do usuário vem sempre do token, nunca do corpo da requisição.
 - Se o perfil não puder ser salvo depois do cadastro no Supabase, a conta criada no Supabase é apagada. Se alguém logar com uma conta que existe só no Supabase, o perfil é criado no login.
 
-**Para usar um projeto Supabase de verdade:**
+### Configurar o Supabase (passo a passo)
 
-1. Crie um projeto em [supabase.com](https://supabase.com) e copie, em *Project Settings → API*, a URL, a chave anon/publishable e a chave service_role/secret para o `.env`.
-2. Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**. Desligado, o cadastro já devolve a sessão (é o que o app espera hoje). Ligado, o usuário precisa confirmar o e-mail antes do primeiro login.
-3. Opcional: usar o mesmo projeto como banco. Em *Connect*, copie a conexão do pooler (porta 6543, com `?pgbouncer=true`) para `DATABASE_URL` e a conexão direta (porta 5432) para `DIRECT_URL`, e rode `npm run db:deploy`.
+1. **Criar o projeto.** Em [supabase.com](https://supabase.com), crie uma organização (o plano gratuito serve) e um projeto. Guarde a senha do banco que você definir: ela vai nas URLs de conexão.
+2. **Copiar as chaves.** Em *Project Settings → API Keys* (ou *API*, nos projetos antigos):
+   - a **Project URL** vai em `SUPABASE_URL`;
+   - a chave **anon/publishable** vai em `SUPABASE_ANON_KEY`;
+   - a chave **service_role/secret** vai em `SUPABASE_SERVICE_ROLE_KEY`. Ela dá acesso total ao projeto: fica só no `backend/.env`, nunca no app, no Git ou em mensagens.
+3. **Assinatura dos tokens.** Em *Project Settings → JWT Keys*: se o projeto usa chaves assimétricas (padrão nos projetos novos), não precisa de mais nada, porque a API busca as chaves públicas (JWKS). Se ainda usa o *Legacy JWT secret*, copie-o para `SUPABASE_JWT_SECRET`.
+4. **Confirmação de e-mail.** Em *Authentication → Sign In / Providers → Email*, decida sobre **Confirm email**:
+   - desligado: o cadastro já devolve a sessão e o app entra direto (mais simples para testar);
+   - ligado: o app avisa que é preciso confirmar o e-mail e a pessoa entra depois de confirmar.
+5. **Redefinição de senha.** Em *Authentication → URL Configuration*, cadastre em *Redirect URLs* a página que vai receber o link do e-mail e use a mesma URL em `PASSWORD_RESET_REDIRECT_URL`. Sem ela, o Supabase usa a *Site URL* do projeto. O plano gratuito limita os envios de e-mail por hora; para uso real, configure um SMTP próprio em *Authentication → Emails*.
+6. **Banco (opcional, mas recomendado).** Em *Connect*, copie a conexão do pooler (porta 6543) para `DATABASE_URL`, acrescentando `?pgbouncer=true`, e a conexão direta (porta 5432) para `DIRECT_URL`. Depois rode `npm run db:deploy` e `npm run db:seed`.
+7. **CORS.** Em `CORS_ORIGINS`, liste as origens do app no navegador (ex.: `http://localhost:8081`). O app nativo não precisa disso.
+8. **Storage de imagens.** Com `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no `.env`, rode `npm run storage:setup`. Ele cria os buckets `profile-photos`, `store-logos` e `piece-photos` (detalhes em [Imagens](#imagens-rf01-rf02-rf03-rf06)).
+9. **Conferir.** `npm run dev`, depois `GET /health` e um `POST /auth/register` de teste (ou pelo app, como abaixo).
+
+### Sem Supabase: autenticação local (só desenvolvimento)
+
+Para testar o app de ponta a ponta antes de ter o projeto Supabase:
+
+```bash
+npm run dev:local-auth
+```
+
+Sobe a mesma API, com o mesmo banco e as mesmas regras, trocando só o login: as contas ficam em `backend/.local-auth.json` (senhas com hash scrypt, arquivo ignorado pelo Git) e os tokens são assinados com um segredo gerado a cada início. Por isso, ao reiniciar o servidor, o app renova a sessão sozinho pelo refresh token. Não envia e-mails (esqueci minha senha só responde `204`).
+
+| Variável | Padrão | Para quê |
+| --- | --- | --- |
+| `LOCAL_AUTH_FILE` | `.local-auth.json` | Onde guardar as contas |
+| `LOCAL_AUTH_TOKEN_TTL` | `3600` | Validade do access token, em segundos (use algo curto, como `90`, para testar a renovação) |
+| `LOCAL_STORAGE_DIR` | `.local-storage` | Pasta onde ficam as imagens enviadas (ignorada pelo Git) |
+| `LOCAL_STORAGE_PUBLIC_URL` | `http://localhost:<PORT>` | Endereço usado nas URLs das imagens. Num celular físico, use o IP do computador (ex.: `http://192.168.0.10:3333`) |
+
+Nesse modo, as imagens vão para a pasta local, e a própria API as serve em `GET /local-files/<bucket>/<dono>/<arquivo>`.
+
+Como no Supabase, um refresh token já trocado ainda é aceito por 10 segundos. Assim, recarregar o app no meio de uma renovação não derruba a sessão.
+
+As variáveis `SUPABASE_*` podem ficar vazias nesse modo. O servidor se recusa a subir com `NODE_ENV=production`.
+
+## Imagens (RF01, RF02, RF03, RF06)
+
+Foto de perfil, logo da loja e foto da peça ficam no **Supabase Storage**. O app envia a imagem para a API, e a API confere o arquivo e grava no Storage com a chave service_role. Assim, essa chave nunca vai para o app.
+
+| Método | Rota | O que faz |
+| --- | --- | --- |
+| `PUT` | `/me/photo` | Envia ou troca a foto de perfil; devolve `{ user }` |
+| `DELETE` | `/me/photo` | Remove a foto de perfil |
+| `PUT` | `/stores/:storeId/logo` | Envia ou troca o logo; devolve `{ store }` |
+| `DELETE` | `/stores/:storeId/logo` | Remove o logo |
+| `PUT` | `/stores/:storeId/pieces/:pieceId/photo` | Envia ou troca a foto da peça; devolve `{ piece }` |
+| `DELETE` | `/stores/:storeId/pieces/:pieceId/photo` | Remove a foto da peça |
+
+**Envio:** `multipart/form-data`, com um arquivo no campo `file`.
+
+```bash
+curl -X PUT http://localhost:3333/me/photo \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@foto.jpg;type=image/jpeg"
+```
+
+**Regras:**
+
+- Aceita só **JPG, PNG ou WEBP de até 5 MB**. O tipo é conferido pelo conteúdo do arquivo, não pelo nome. Fora disso, a resposta é `400 VALIDATION_ERROR`, com `field: "file"`.
+- Loja ou peça de outra pessoa responde `404`, e nada é gravado.
+- Cada tipo de imagem tem seu bucket (`profile-photos`, `store-logos`, `piece-photos`). O arquivo fica em `<id do dono>/<uuid>.<ext>`, com nome novo a cada envio, então não há problema de cache.
+- **Limpeza:** a imagem antiga é apagada do Storage quando é trocada ou removida, e quando a peça ou a loja é excluída. A loja leva junto o logo e as fotos de todas as suas peças. Links externos (de fora do Storage) nunca são apagados. Se apagar falhar, a operação continua e o erro fica no log.
+- Se o registro não puder ser salvo depois do envio, a imagem nova é apagada.
+
+**Buckets e políticas:** `npm run storage:setup` cria (ou ajusta) os três buckets com estas configurações:
+
+- leitura pública, para o app exibir a imagem pela URL;
+- só `image/jpeg`, `image/png` e `image/webp`;
+- limite de 5 MB.
+
+Não crie políticas de `INSERT`, `UPDATE` ou `DELETE` em `storage.objects` para `anon` ou `authenticated`. Sem elas, só a chave service_role (a API) grava e apaga arquivos. Para criar os buckets pelo painel, use os mesmos nomes e as mesmas configurações em *Storage → New bucket* (marque *Public bucket*).
+
+No app, se o registro for salvo mas a imagem falhar, o app avisa e não repete o cadastro. A pessoa pode tentar de novo editando o registro.
 
 ## Lojas (RF03)
 
@@ -177,6 +252,169 @@ Rotas autenticadas. Erros de nome repetido e de exclusão bloqueada respondem `4
 
 Para os próximos módulos: `categoriesService.getOwnedCategory()` e `brandsService.getUsableBrand()` validam se a categoria/marca pode ser usada pelo usuário.
 
+## Peças (RF06)
+
+Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outra pessoa, peça de outra loja e ids inexistentes respondem `404`.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /stores/:storeId/pieces` | Lista as peças da loja, com busca e filtros (veja Consulta e filtros). |
+| `POST /stores/:storeId/pieces` | Cadastra uma peça. `201 { piece }`. |
+| `GET /stores/:storeId/pieces/:pieceId` | Detalhes, com o histórico de movimentações (`movements`). |
+| `PATCH /stores/:storeId/pieces/:pieceId` | Edita os dados da peça (qualquer campo do cadastro, menos quantidade). |
+| `PUT /stores/:storeId/pieces/:pieceId/status` | Altera o status: `available`, `reserved`, `clearance` ou `sold`. |
+| `POST /stores/:storeId/pieces/:pieceId/movements` | Registra entrada ou saída de estoque e devolve a peça atualizada. |
+| `DELETE /stores/:storeId/pieces/:pieceId` | Exclui a peça e o histórico. `204`. |
+
+**Cadastro:**
+
+| Campo | Regra |
+| --- | --- |
+| `name` | Obrigatório, até 80 caracteres. |
+| `categoryId` | Categoria do usuário. |
+| `brandId` | Marca do sistema ou personalizada do usuário. |
+| `condition` | `new_with_tag`, `excellent`, `very_good`, `good` ou `fair`. |
+| `style` | `vintage`, `old_money`, `y2k`, `retro`, `streetwear`, `cottagecore`, `boho`, `classic`, `minimalist`, `sporty`, `social` ou `casual`. |
+| `acquisitionPriceCents` | Inteiro em centavos, de 0 a 500.000.000 (R$ 5 milhões). |
+| `acquisitionDate` | `AAAA-MM-DD`, data válida e não futura (fuso de São Paulo). |
+| `quantity` | Opcional, padrão 1, de 1 a 999.999. |
+| `status` | Opcional, padrão `available`. |
+| `acquisitionPlace`, `size`, `collection`, `notes` | Opcionais (até 100, 20, 80 e 500 caracteres). Texto vazio vira `null`. |
+| `photoUrl` | Opcional, URL `http(s)`. |
+| `finalPriceCents` | Opcional, inteiro em centavos > 0. Sem ele, começa igual ao sugerido. |
+
+- Cada peça recebe um código sequencial por usuário (`QE-0001`, `QE-0002`...), compartilhado entre as lojas. O contador fica em `users.piece_sequence` e é incrementado na mesma transação do cadastro, então cadastros simultâneos não repetem número.
+- `suggestedPriceCents` é calculado no cadastro (veja Precificação).
+- A loja e o código de uma peça não mudam depois do cadastro.
+
+**Movimentações:** `direction` (`in` ou `out`), `quantity` (≥ 1), `reason` e `note` opcional (até 500).
+
+- Motivos de entrada: `purchase`, `return`, `adjustment`. De saída: `sale`, `exchange`, `damage`, `adjustment`.
+- A saída não pode passar do saldo.
+- Venda que zera o saldo marca a peça como `sold`; uma entrada em peça vendida volta para `available` (mesma regra do app).
+- O saldo só é gravado se não mudou desde a leitura; se outra movimentação aconteceu ao mesmo tempo, a resposta é `409` e nada é salvo.
+
+Para os próximos módulos: `piecesService.getOwnedPiece(ownerId, storeId, pieceId)` valida loja e peça de uma vez.
+
+## Precificação (RF07)
+
+O motor fica em `src/modules/pricing/pricing.ts`, como função pura (`calculatePricing`), com as mesmas tabelas do app.
+
+| Critério | Pontos |
+| --- | --- |
+| Marca | Luxo 40, Premium 30, Intermediária 20, Popular 10, Desconhecida/Outra 5 |
+| Conservação | Novo com etiqueta 35, Excelente 30, Muito bom 25, Bom 20, Regular 10 |
+| Estilo | Vintage e Old Money 20, Y2K 18, Retrô, Streetwear e Cottagecore 15, Boho e Clássico 12, Minimalista, Esportivo e Social 10, Casual 8 |
+
+| Pontuação total | Valorização |
+| --- | --- |
+| 100 ou mais | +180% |
+| 80 a 99 | +140% |
+| 60 a 79 | +100% |
+| 40 a 59 | +70% |
+| até 39 | +40% |
+
+- Preço sugerido = aquisição × (100 + percentual) / 100.
+- Lucro estimado = sugerido − aquisição.
+- Tudo em centavos inteiros, sem ponto flutuante.
+- Fração de centavo é arredondada meio para cima (5 centavos + 70% = 8,5 → 9).
+- Com as tabelas atuais, a pontuação máxima é 95 (Luxo + Novo com etiqueta + Vintage/Old Money), então a faixa de +180% ainda não é alcançada.
+
+| Rota | O que faz |
+| --- | --- |
+| `POST /pricing/preview` | Simula antes do cadastro. Corpo: `brandId`, `condition`, `style`, `acquisitionPriceCents`. Devolve pontos, `score`, `percent`, `suggestedPriceCents` e `estimatedProfitCents`. |
+| `GET /stores/:storeId/pieces/:pieceId/pricing` | Cálculo da peça com o preço final: além do acima, `finalPriceCents`, `finalProfitCents` e `finalPercent` (null quando o custo é zero). |
+| `PUT /stores/:storeId/pieces/:pieceId/price` | Grava o preço final escolhido (`{ finalPriceCents }`, inteiro > 0, até R$ 10 milhões). Devolve a peça com `pricing`. |
+
+Quando cada preço muda:
+
+| Evento | Preço sugerido | Preço final |
+| --- | --- | --- |
+| Cadastro | Calculado | Igual ao sugerido, ou o `finalPriceCents` enviado |
+| Edição de marca, conservação, estilo ou preço de aquisição | Recalculado | Não muda |
+| Edição de outros campos | Não muda | Não muda |
+| `PUT .../price` | Atualizado | O valor enviado |
+| Classificação de uma marca personalizada muda | Recalculado nas peças não vendidas da marca | Não muda |
+
+## Consulta e filtros do estoque (RF10)
+
+`GET /stores/:storeId/pieces` aceita estes parâmetros, todos opcionais:
+
+| Parâmetro | Filtra por |
+| --- | --- |
+| `search` | Texto no nome, no código (`QE-0001`), na marca ou na categoria. Sem diferenciar acentos e maiúsculas. Até 100 caracteres. |
+| `categoryId` | Categoria. |
+| `brandId` | Marca. |
+| `condition` | Estado de conservação (`new_with_tag`, `excellent`, `very_good`, `good`, `fair`). |
+| `status` | Status (`available`, `reserved`, `clearance`, `sold`). |
+| `minPriceCents`, `maxPriceCents` | Faixa do **preço final**, em centavos, incluindo as pontas. Peças sem preço final ficam de fora quando a faixa é usada. |
+| `sort` | `recent` (padrão, mais recentes primeiro), `price_asc` ou `price_desc` (peças sem preço final por último). |
+
+- Critérios diferentes valem juntos (E): `?categoryId=...&status=available` traz só as peças livres daquela categoria.
+- Um critério aceita vários valores (OU), repetindo o parâmetro (`?status=available&status=reserved`) ou separando por vírgula (`?status=available,reserved`), até 50.
+- Valor desconhecido, id fora do formato, preço que não é inteiro e mínimo maior que o máximo respondem `400`, com o nome do parâmetro em `field`.
+- A consulta sempre fica restrita à loja da rota, que precisa ser do usuário (`404` se não for). Filtrar pela categoria de outra pessoa só não encontra nada.
+- A busca usa a coluna `pieces.normalized_name`, gravada a cada cadastro ou edição. A migration `20261221000000_add_piece_search` preenche as peças existentes sem tirar acentos; eles saem na próxima edição da peça.
+- Os curingas `%` e `_` da busca são tratados como texto.
+- Os alertas do app (paradas, estoque baixo, esgotadas) vêm de `GET /stores/:storeId/alerts` (veja Preferências e alertas).
+
+## Preferências e alertas de estoque (RF08, RF09)
+
+Cada loja tem as próprias preferências. Sem configuração, valem os padrões do app.
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /stores/:storeId/preferences` | Preferências da loja, com o mínimo efetivo de cada categoria do usuário. |
+| `PATCH /stores/:storeId/preferences` | Altera só os campos enviados. |
+| `GET /stores/:storeId/alerts` | Peças paradas, categorias com baixo estoque, alerta de cada peça e contagens. |
+
+| Preferência | Padrão | Regra |
+| --- | --- | --- |
+| `idleDays` | 60 | Dias desde a aquisição para a peça ser considerada parada. De 1 a 3650. |
+| `idlePieceAlerts` | `true` | Liga ou desliga o aviso de peças paradas. |
+| `lowStockAlerts` | `true` | Liga ou desliga o aviso de baixo estoque. |
+| `defaultMinimum` | 2 | Mínimo das categorias sem valor próprio. De 0 a 999. |
+| `categoryMinimums` | veja abaixo | Lista de `{ categoryId, minimum }`; `minimum: null` volta a categoria ao valor inicial ou padrão. |
+
+Mínimo efetivo de uma categoria (campo `source`):
+
+1. `store`: o definido para esta loja;
+2. `initial`: o valor inicial do app para Casacos (1), Vestidos (2), Calças (3), Camisas (1) e Acessórios (2);
+3. `default`: o `defaultMinimum` da loja.
+
+**Peças paradas (RF08)**
+- Dias em estoque = hoje (fuso de São Paulo) − data de aquisição, em dias corridos.
+- Alerta quando os dias passam do limite (`daysInStock > idleDays`), em peças não vendidas e com saldo.
+- `suggestClearance` sugere colocar a peça em liquidação; é `false` se ela já estiver em liquidação.
+- Ordem: das mais antigas para as mais novas.
+
+**Baixo estoque (RF09)**
+- `lowCategories`: categorias com menos unidades não vendidas **nesta loja** que o mínimo (`quantity < minimum`), incluindo categorias sem peças. Mínimo 0 nunca alerta.
+- `pieceStock`: alerta de cada peça, igual aos filtros "Estoque baixo" e "Esgotadas" do app. Saldo 0 é `exhausted`; saldo até o mínimo da categoria é `low`.
+- `counts.total` soma peças paradas e categorias com baixo estoque.
+
+As preferências ficam em `store_preferences` e `category_stock_minimums` (migration `20261222000000_store_alert_preferences`). Apagar uma categoria apaga os mínimos dela.
+
+## Indicadores do estoque (RF11)
+
+`GET /stores/:storeId/indicators` devolve os números do dashboard da loja. Loja de outra pessoa responde `404`.
+
+O estoque ativo são as peças não vendidas e com saldo (RN11.02). Valores em centavos inteiros.
+
+| Campo | O que é |
+| --- | --- |
+| `totalPieces` | Unidades em estoque (soma das quantidades). |
+| `listingCount` | Peças cadastradas com saldo. |
+| `investedCents` | Custo de aquisição × quantidade de todo o estoque ativo. |
+| `potentialSaleCents` | Preço final × quantidade das peças com preço final. |
+| `potentialProfitCents` | Venda potencial − custo dessas mesmas peças. |
+| `pricedPieces`, `unpricedPieces` | Unidades com e sem preço final. As sem preço entram no investido, mas não na venda nem no lucro (igual ao app). |
+| `byStatus` | Unidades livres, reservadas e em liquidação. |
+| `byCategory` | Por categoria: `quantity`, `listingCount`, `investedCents`, `potentialSaleCents`, `potentialProfitCents`. Só categorias com peças, da maior quantidade para a menor; empate em ordem alfabética. |
+
+- Os totais sempre batem com a soma das categorias.
+- As somas são verificadas para continuar exatas (inteiros seguros).
+
 ## Padrões
 
 **Erros.** Toda resposta de erro segue o formato:
@@ -195,6 +433,12 @@ Os serviços lançam as classes de `src/lib/errors.ts` (`ValidationError` 400, `
 TEST_DATABASE_URL="<url do banco local>" npm test
 ```
 
+**Jornadas de ponta a ponta.** `test/journeys.e2e.int.test.ts` percorre a API inteira na ordem de uso do app, com o PostgreSQL real e a autenticação local: cadastro, login e renovação de sessão; lojas; categorias, marcas e peças; precificação e preço manual; edição, status, movimentações e filtros; alertas, preferências e indicadores; isolamento entre duas usuárias; logout. Os dados criados são apagados ao final. Precisa das migrations e do seed (`npm run db:seed`, para as marcas do sistema):
+
+```bash
+TEST_DATABASE_URL="<url do banco local>" npm run test:e2e
+```
+
 ## Decisões do schema inicial
 
 - **Dinheiro em centavos** (`Int`): `acquisitionPriceCents`, `suggestedPriceCents`, `finalPriceCents`.
@@ -208,5 +452,4 @@ TEST_DATABASE_URL="<url do banco local>" npm test
 
 ## Pendências para as próximas issues
 
-- Enviar fotos de perfil, logo e peças para o Supabase Storage (integração, #25).
 - Validar o deploy da API Fastify na Vercel (a stack prevê Vercel; ainda não configurado).

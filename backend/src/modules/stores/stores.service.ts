@@ -1,5 +1,6 @@
 import { NotFoundError } from '../../lib/errors.js';
 import { UUID_PATTERN } from '../../lib/text.js';
+import type { ImageDiscarder } from '../images/images.service.js';
 import type { CreateStoreBody, UpdateStoreBody } from './stores.schemas.js';
 import type { StoreRecord, StoresRepository } from './stores.repository.js';
 
@@ -27,7 +28,17 @@ function toDto(store: StoreRecord): StoreDto {
   };
 }
 
-export function createStoresService(stores: StoresRepository) {
+export type StoresServiceOptions = {
+  /** Apaga do Storage o logo substituído e as imagens de lojas excluídas. */
+  images?: ImageDiscarder;
+  /** Fotos das peças da loja, para apagar junto com ela. */
+  listPiecePhotos?: (storeId: string) => Promise<(string | null)[]>;
+};
+
+export function createStoresService(
+  stores: StoresRepository,
+  { images, listPiecePhotos }: StoresServiceOptions = {},
+) {
   /**
    * Carrega a loja garantindo que pertence ao usuário. Lojas de outros
    * proprietários respondem 404, sem revelar que existem.
@@ -73,21 +84,27 @@ export function createStoresService(stores: StoresRepository) {
       storeId: string,
       input: UpdateStoreBody,
     ): Promise<StoreDto> {
-      await getOwnedStore(ownerId, storeId);
-      return toDto(
-        await stores.update(storeId, {
-          ...(input.name !== undefined ? { name: input.name } : {}),
-          ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
-          ...(input.state !== undefined ? { state: input.state } : {}),
-          ...(input.city !== undefined ? { city: input.city } : {}),
-        }),
-      );
+      const current = await getOwnedStore(ownerId, storeId);
+      const updated = await stores.update(storeId, {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+        ...(input.state !== undefined ? { state: input.state } : {}),
+        ...(input.city !== undefined ? { city: input.city } : {}),
+      });
+      if (current.logoUrl !== updated.logoUrl) {
+        await images?.discard([current.logoUrl]);
+      }
+      return toDto(updated);
     },
 
     /** Exclui a loja e, em cascata, suas peças e preferências. */
     async remove(ownerId: string, storeId: string): Promise<void> {
-      await getOwnedStore(ownerId, storeId);
+      const store = await getOwnedStore(ownerId, storeId);
+      const piecePhotos = images
+        ? ((await listPiecePhotos?.(storeId)) ?? [])
+        : [];
       await stores.delete(storeId);
+      await images?.discard([store.logoUrl, ...piecePhotos]);
     },
   };
 }

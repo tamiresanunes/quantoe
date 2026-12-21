@@ -22,12 +22,12 @@ import { EmptyState } from '@/components/empty-state';
 import { LoadingState } from '@/components/loading-state';
 import { useAuth } from '@/features/auth/auth-context';
 import { brandTiers, type Brand } from '@/features/brands/brand-types';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
+import { brandService } from '@/services';
 
 type Notice = { variant: 'success' | 'error'; title: string; message?: string };
 
@@ -63,7 +63,7 @@ export default function BrandsScreen() {
   useEffect(() => {
     if (!user) return;
     let mounted = true;
-    mockBrandService
+    brandService
       .list(user.id)
       .then((items) => {
         if (mounted) {
@@ -102,7 +102,7 @@ export default function BrandsScreen() {
     if (!user || busy) return;
     setBusy(true);
     try {
-      setBrands(await mockBrandService.list(user.id));
+      setBrands(await brandService.list(user.id));
       setLoadError(null);
     } catch (cause) {
       setLoadError(errorMessage(cause));
@@ -116,7 +116,7 @@ export default function BrandsScreen() {
     setBusy(true);
     setNotice(null);
     try {
-      await mockBrandService.remove(user.id, deleteTarget.id);
+      await brandService.remove(user.id, deleteTarget.id);
       setBrands((current) =>
         current.filter((brand) => brand.id !== deleteTarget.id),
       );
