@@ -59,7 +59,7 @@ export function createSupabaseImageStorage(
 
     /**
      * Cria os buckets que ainda não existem (leitura pública, só imagens, até
-     * 5 MB) e ajusta os que já existem. Devolve os nomes criados.
+     * 4 MB) e ajusta os que já existem. Devolve os nomes criados.
      */
     async ensureBuckets() {
       const settings = {

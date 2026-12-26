@@ -263,7 +263,7 @@ export default function EditProfileScreen() {
                   <Text style={styles.photoHint}>
                     {photoUrl
                       ? 'Toque na foto para trocar. Ela é salva ao tocar em Salvar.'
-                      : 'Toque no círculo para escolher uma imagem (JPG, PNG ou WEBP, até 5 MB).'}
+                      : 'Toque no círculo para escolher uma imagem (JPG, PNG ou WEBP, até 4 MB).'}
                   </Text>
                   {photoUrl ? (
                     <Pressable

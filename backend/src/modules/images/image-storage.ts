@@ -8,8 +8,11 @@ export const IMAGE_BUCKETS = {
 export type ImageKind = keyof typeof IMAGE_BUCKETS;
 export type ImageBucket = (typeof IMAGE_BUCKETS)[ImageKind];
 
-/** Tamanho máximo de cada imagem enviada pelo app. */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * Tamanho máximo de cada imagem enviada pelo app. Fica abaixo dos 4,5 MB que
+ * a Vercel aceita por requisição (acima disso, ela recusa antes da API).
+ */
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 export const IMAGE_CONTENT_TYPES = [
   'image/jpeg',

@@ -19,5 +19,5 @@ for (const bucket of Object.values(IMAGE_BUCKETS)) {
   );
 }
 console.log(
-  'Buckets prontos: leitura pública, só JPG/PNG/WEBP de até 5 MB. Gravar e apagar só pela API.',
+  'Buckets prontos: leitura pública, só JPG/PNG/WEBP de até 4 MB. Gravar e apagar só pela API.',
 );

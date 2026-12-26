@@ -151,7 +151,7 @@ describe('PUT/DELETE /me/photo', () => {
     const tooLarge = await send('PUT', '/me/photo', ana.headers, big);
     expect(tooLarge.statusCode).toBe(400);
     expect(tooLarge.json().error.message).toBe(
-      'A imagem deve ter no máximo 5 MB.',
+      'A imagem deve ter no máximo 4 MB.',
     );
 
     const empty = await send('PUT', '/me/photo', ana.headers, Buffer.alloc(0));

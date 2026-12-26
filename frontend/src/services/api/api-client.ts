@@ -79,6 +79,8 @@ async function toApiError(response: Response): Promise<ApiError> {
   const message =
     fields[0]?.message ??
     body?.error?.message ??
+    // Arquivo grande demais: a hospedagem recusa antes de chegar à API.
+    (response.status === 413 ? 'A imagem deve ter no máximo 4 MB.' : null) ??
     'Não foi possível concluir a operação. Tente novamente.';
   return new ApiError(
     response.status,
