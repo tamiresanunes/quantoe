@@ -116,7 +116,6 @@ Diferenças em relação aos dados simulados:
 - Mudar a **quantidade** na edição da peça vira uma movimentação de ajuste no histórico.
 - O **estoque mínimo** não aparece no cadastro de categoria: ele é configurado por loja, em Preferências de estoque.
 - A **peça avulsa** da tela Precificar pede uma categoria, porque toda peça da API pertence a uma.
-- Fotos de peça e logo de loja ainda não são enviadas (#52).
 
 1. Suba a API (`npm run dev`, com Supabase, ou `npm run dev:local-auth`, sem Supabase) com `CORS_ORIGINS=http://localhost:8081` no `backend/.env`.
 2. Em `frontend/.env` (veja `frontend/.env.example`):
