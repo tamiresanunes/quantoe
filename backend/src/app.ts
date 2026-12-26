@@ -7,6 +7,7 @@ import Fastify, {
 import type { PrismaClient } from './lib/prisma.js';
 import type { AuthProvider } from './modules/auth/auth-provider.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
+import { resetPasswordPageRoutes } from './modules/auth/reset-password-page.js';
 import { createAuthService } from './modules/auth/auth.service.js';
 import type { TokenVerifier } from './modules/auth/token-verifier.js';
 import { healthRoutes } from './modules/health/health.routes.js';
@@ -189,6 +190,7 @@ export async function buildApp(
 
   await app.register(healthRoutes);
   await app.register(authRoutes(authService));
+  await app.register(resetPasswordPageRoutes);
   await app.register(usersRoutes(authService));
   await app.register(storesRoutes(storesService, authService));
   await app.register(categoriesRoutes(categoriesService, authService));

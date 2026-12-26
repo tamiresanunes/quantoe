@@ -43,6 +43,13 @@ export interface AuthProvider {
   /** Encerra a sessão do token informado (as demais sessões continuam válidas). */
   signOut(accessToken: string): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;
+  /**
+   * Confere o token do link de redefinição, que só vale uma vez. Lança
+   * AppError INVALID_RESET_LINK se for inválido, usado ou expirado.
+   */
+  verifyPasswordReset(tokenHash: string): Promise<SignInResult>;
+  /** Encerra todas as sessões do usuário dono do token. */
+  signOutEverywhere(accessToken: string): Promise<void>;
   updateCredentials(
     userId: string,
     changes: { email?: string; password?: string },

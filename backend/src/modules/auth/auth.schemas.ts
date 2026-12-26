@@ -60,6 +60,14 @@ export const forgotPasswordBodySchema = z.object({
   email: emailSchema,
 });
 
+export const resetPasswordBodySchema = z.object({
+  tokenHash: z
+    .string({ error: 'Link inválido.' })
+    .min(1, 'Link inválido.')
+    .max(512, 'Link inválido.'),
+  newPassword: passwordSchema,
+});
+
 export const updateProfileBodySchema = z
   .object({
     name: nameSchema.optional(),

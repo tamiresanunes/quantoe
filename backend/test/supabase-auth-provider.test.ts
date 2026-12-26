@@ -16,6 +16,7 @@ describe('mapAuthError', () => {
     ['weak_password', 400, 'VALIDATION_ERROR'],
     ['refresh_token_not_found', 401, 'UNAUTHORIZED'],
     ['session_expired', 401, 'UNAUTHORIZED'],
+    ['otp_expired', 400, 'INVALID_RESET_LINK'],
     ['over_request_rate_limit', 429, 'TOO_MANY_REQUESTS'],
     ['signup_disabled', 403, 'SIGNUP_DISABLED'],
   ])('%s vira HTTP %i (%s)', (code, statusCode, appCode) => {

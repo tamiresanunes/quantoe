@@ -121,6 +121,31 @@ export function createAuthService({
       await provider.requestPasswordReset(email);
     },
 
+    /**
+     * Troca a senha a partir do link do e-mail. Só aceita o token de
+     * recuperação: um access token comum não serve (para isso há `PATCH /me`,
+     * que exige a senha atual). As sessões abertas são encerradas.
+     */
+    async resetPassword(input: {
+      tokenHash: string;
+      newPassword: string;
+    }): Promise<void> {
+      const { identity, session } = await provider.verifyPasswordReset(
+        input.tokenHash,
+      );
+      await provider.updateCredentials(identity.id, {
+        password: input.newPassword,
+      });
+      await provider
+        .signOutEverywhere(session.accessToken)
+        .catch((error: unknown) => {
+          logger.error(
+            { err: error, userId: identity.id },
+            'Falha ao encerrar as sessões após redefinir a senha',
+          );
+        });
+    },
+
     async updateProfile(
       identity: AuthIdentity,
       input: UpdateProfileBody,

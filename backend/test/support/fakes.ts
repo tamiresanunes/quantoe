@@ -5,7 +5,11 @@ import { SignJWT } from 'jose';
 import { vi } from 'vitest';
 
 import { buildApp } from '../../src/app.js';
-import { ConflictError, UnauthorizedError } from '../../src/lib/errors.js';
+import {
+  ConflictError,
+  InvalidResetLinkError,
+  UnauthorizedError,
+} from '../../src/lib/errors.js';
 import type { PrismaClient } from '../../src/lib/prisma.js';
 import type {
   AuthIdentity,
@@ -70,6 +74,8 @@ export function createFakeAuthProvider() {
   const accounts = new Map<string, FakeAccount>();
   const refreshTokens = new Map<string, string>();
   const revokedTokens = new Set<string>();
+  /** token do link de redefinição → id do usuário */
+  const resetTokens = new Map<string, string>();
 
   async function newSession(account: FakeAccount): Promise<AuthSession> {
     const refreshToken = randomUUID();
@@ -130,6 +136,21 @@ export function createFakeAuthProvider() {
 
     requestPasswordReset: vi.fn(async () => undefined),
 
+    verifyPasswordReset: vi.fn(async (tokenHash) => {
+      const account = accounts.get(resetTokens.get(tokenHash) ?? '');
+      resetTokens.delete(tokenHash);
+      if (!account) throw new InvalidResetLinkError();
+      return {
+        identity: identityOf(account),
+        session: await newSession(account),
+      };
+    }),
+
+    signOutEverywhere: vi.fn(async (accessToken) => {
+      revokedTokens.add(accessToken);
+      refreshTokens.clear();
+    }),
+
     updateCredentials: vi.fn(async (userId, changes) => {
       const account = accounts.get(userId);
       if (!account) throw new UnauthorizedError();
@@ -142,7 +163,7 @@ export function createFakeAuthProvider() {
     }),
   };
 
-  return { provider, accounts, revokedTokens };
+  return { provider, accounts, revokedTokens, resetTokens };
 }
 
 /** Repositório de usuários em memória, com a mesma regra de e-mail único do banco. */

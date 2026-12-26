@@ -8,7 +8,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 import { SignJWT } from 'jose';
 
-import { ConflictError, UnauthorizedError } from '../lib/errors.js';
+import {
+  ConflictError,
+  InvalidResetLinkError,
+  UnauthorizedError,
+} from '../lib/errors.js';
 import type {
   AuthIdentity,
   AuthProvider,
@@ -69,11 +73,15 @@ export function createLocalAuth(options: {
    * precisa funcionar.
    */
   refreshReuseSeconds?: number;
+  /** Recebe o token de redefinição de senha, no lugar do e-mail. */
+  onPasswordReset?: (tokenHash: string) => void;
 }): { provider: AuthProvider; verifier: TokenVerifier } {
   const reuseMs = (options.refreshReuseSeconds ?? 10) * 1000;
   const secret = randomBytes(32).toString('hex');
   const key = new TextEncoder().encode(secret);
   const revoked = new Set<string>();
+  /** token de redefinição → id do usuário (só na memória, uso único) */
+  const resetTokens = new Map<string, string>();
 
   function load(): Data {
     try {
@@ -108,6 +116,8 @@ export function createLocalAuth(options: {
     save(data);
     return { accessToken, refreshToken, expiresAt };
   }
+
+  const jwt = createTokenVerifier({ issuer: LOCAL_ISSUER, jwtSecret: secret });
 
   const provider: AuthProvider = {
     async signUp({ email, password, name }) {
@@ -170,8 +180,38 @@ export function createLocalAuth(options: {
       revoked.add(accessToken);
     },
 
-    async requestPasswordReset() {
-      // Sem e-mail no modo local.
+    async requestPasswordReset(email) {
+      const account = load().accounts.find((item) => item.email === email);
+      if (!account || !options.onPasswordReset) return;
+      const tokenHash = randomBytes(32).toString('hex');
+      resetTokens.set(tokenHash, account.id);
+      options.onPasswordReset(tokenHash);
+    },
+
+    async verifyPasswordReset(tokenHash) {
+      const userId = resetTokens.get(tokenHash);
+      resetTokens.delete(tokenHash);
+      const account = load().accounts.find((item) => item.id === userId);
+      if (!account) throw new InvalidResetLinkError();
+      return {
+        identity: identityOf(account),
+        session: await newSession(account),
+      };
+    },
+
+    async signOutEverywhere(accessToken) {
+      const { id } = await jwt.verify(accessToken);
+      const data = load();
+      data.refreshTokens = Object.fromEntries(
+        Object.entries(data.refreshTokens).filter(([, owner]) => owner !== id),
+      );
+      data.retiredRefreshTokens = Object.fromEntries(
+        Object.entries(data.retiredRefreshTokens ?? {}).filter(
+          ([, item]) => item.userId !== id,
+        ),
+      );
+      save(data);
+      revoked.add(accessToken);
     },
 
     async updateCredentials(userId, changes) {
@@ -191,7 +231,6 @@ export function createLocalAuth(options: {
     },
   };
 
-  const jwt = createTokenVerifier({ issuer: LOCAL_ISSUER, jwtSecret: secret });
   const verifier: TokenVerifier = {
     async verify(accessToken) {
       if (revoked.has(accessToken)) {

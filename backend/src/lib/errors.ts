@@ -27,6 +27,17 @@ export class ValidationError extends AppError {
   }
 }
 
+export class InvalidResetLinkError extends AppError {
+  constructor() {
+    super(
+      400,
+      'INVALID_RESET_LINK',
+      'Link inválido ou expirado. Peça um novo em "Esqueci minha senha", no aplicativo.',
+    );
+    this.name = 'InvalidResetLinkError';
+  }
+}
+
 export class UnauthorizedError extends AppError {
   constructor(message = 'Autenticação necessária.') {
     super(401, 'UNAUTHORIZED', message);

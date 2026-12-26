@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { buildApp } from '../app.js';
 import { loadEnv } from '../config/env.js';
 import { createPrismaClient } from '../lib/prisma.js';
+import { RESET_PASSWORD_PATH } from '../modules/auth/reset-password-page.js';
 import { createLocalAuth } from './local-auth-provider.js';
 import { createLocalImageStorage } from './local-image-storage.js';
 
@@ -26,6 +27,11 @@ const prisma = createPrismaClient(env.DATABASE_URL);
 const auth = createLocalAuth({
   file: resolve(process.env.LOCAL_AUTH_FILE ?? '.local-auth.json'),
   tokenTtlSeconds: Number(process.env.LOCAL_AUTH_TOKEN_TTL ?? 3600),
+  // Sem e-mail no modo local: o link aparece no terminal.
+  onPasswordReset: (tokenHash) =>
+    console.log(
+      `Redefinir senha: http://localhost:${env.PORT}${RESET_PASSWORD_PATH}#token_hash=${tokenHash}`,
+    ),
 });
 
 const imageStorage = createLocalImageStorage({

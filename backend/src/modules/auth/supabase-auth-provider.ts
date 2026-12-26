@@ -10,6 +10,7 @@ import {
 import {
   AppError,
   ConflictError,
+  InvalidResetLinkError,
   UnauthorizedError,
   ValidationError,
 } from '../../lib/errors.js';
@@ -93,6 +94,8 @@ export function mapAuthError(error: AuthError | Error): AppError {
           message: 'A nova senha deve ser diferente da atual.',
         },
       ]);
+    case 'otp_expired':
+      return new InvalidResetLinkError();
     case 'refresh_token_not_found':
     case 'refresh_token_already_used':
     case 'session_not_found':
@@ -201,6 +204,30 @@ export function createSupabaseAuthProvider(
       if (error && (error.status ?? 500) >= 500) throw mapAuthError(error);
       if (error?.code === 'over_email_send_rate_limit')
         throw mapAuthError(error);
+    },
+
+    async verifyPasswordReset(tokenHash) {
+      const { data, error } = await publicClient().auth.verifyOtp({
+        type: 'recovery',
+        token_hash: tokenHash,
+      });
+      if (error) {
+        const mapped = mapAuthError(error);
+        // Token malformado também é só um link inválido para a pessoa.
+        throw mapped instanceof ValidationError
+          ? new InvalidResetLinkError()
+          : mapped;
+      }
+      if (!data.user || !data.session) throw new InvalidResetLinkError();
+      return {
+        identity: toIdentity(data.user),
+        session: toSession(data.session),
+      };
+    },
+
+    async signOutEverywhere(accessToken) {
+      const { error } = await admin.signOut(accessToken, 'global');
+      if (error) throw mapAuthError(error);
     },
 
     async updateCredentials(userId, changes) {

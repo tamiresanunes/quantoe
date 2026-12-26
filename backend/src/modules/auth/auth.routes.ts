@@ -8,6 +8,7 @@ import {
   loginBodySchema,
   refreshBodySchema,
   registerBodySchema,
+  resetPasswordBodySchema,
 } from './auth.schemas.js';
 import type { AuthService } from './auth.service.js';
 
@@ -61,6 +62,17 @@ export function authRoutes(service: AuthService) {
       async (request, reply) => {
         const { email } = parseInput(forgotPasswordBodySchema, request.body);
         await service.requestPasswordReset(email);
+        return reply.status(204).send();
+      },
+    );
+
+    /** Cria a nova senha com o token do link enviado por e-mail. */
+    app.post(
+      '/auth/reset-password',
+      { config: { rateLimit: AUTH_RATE_LIMITS.resetPassword } },
+      async (request, reply) => {
+        const body = parseInput(resetPasswordBodySchema, request.body);
+        await service.resetPassword(body);
         return reply.status(204).send();
       },
     );

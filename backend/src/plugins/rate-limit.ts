@@ -10,6 +10,7 @@ export const AUTH_RATE_LIMITS = {
   register: { max: 5, timeWindow: '10 minutes' },
   refresh: { max: 30, timeWindow: '1 minute' },
   forgotPassword: { max: 5, timeWindow: '15 minutes' },
+  resetPassword: { max: 10, timeWindow: '15 minutes' },
 } as const;
 
 export const TOO_MANY_REQUESTS_MESSAGE =

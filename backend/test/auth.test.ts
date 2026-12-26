@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildTestApp,
@@ -238,6 +238,80 @@ describe('POST /auth/forgot-password', () => {
     expect(ctx.auth.provider.requestPasswordReset).toHaveBeenCalledWith(
       'quem@example.com',
     );
+  });
+});
+
+describe('POST /auth/reset-password', () => {
+  const newPassword = 'senha-nova-456';
+
+  function reset(tokenHash: string, password = newPassword) {
+    return ctx.app.inject({
+      method: 'POST',
+      url: '/auth/reset-password',
+      payload: { tokenHash, newPassword: password },
+    });
+  }
+
+  it('troca a senha, encerra as sessões e só aceita o link uma vez', async () => {
+    const { user, session } = (await register()).json();
+    ctx.auth.resetTokens.set('token-do-email', user.id);
+
+    expect((await reset('token-do-email')).statusCode).toBe(204);
+
+    expect((await login()).statusCode).toBe(401);
+    expect((await login(ana.email, newPassword)).statusCode).toBe(200);
+    const refreshed = await ctx.app.inject({
+      method: 'POST',
+      url: '/auth/refresh',
+      payload: { refreshToken: session.refreshToken },
+    });
+    expect(refreshed.statusCode).toBe(401);
+
+    const again = await reset('token-do-email', 'outra-senha-789');
+    expect(again.statusCode).toBe(400);
+    expect(again.json().error.code).toBe('INVALID_RESET_LINK');
+  });
+
+  it('não aceita um access token comum no lugar do token do e-mail', async () => {
+    const { session } = (await register()).json();
+
+    const response = await reset(session.accessToken);
+
+    expect(response.statusCode).toBe(400);
+    expect(ctx.auth.provider.updateCredentials).not.toHaveBeenCalled();
+  });
+
+  it('recusa senha curta sem gastar o link', async () => {
+    const response = await reset('token-do-email', 'curta');
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.details[0].field).toBe('newPassword');
+    expect(ctx.auth.provider.verifyPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it('conclui a troca mesmo se não conseguir encerrar as sessões', async () => {
+    const { user } = (await register()).json();
+    ctx.auth.resetTokens.set('token-do-email', user.id);
+    vi.mocked(ctx.auth.provider.signOutEverywhere).mockRejectedValueOnce(
+      new Error('fora do ar'),
+    );
+
+    expect((await reset('token-do-email')).statusCode).toBe(204);
+    expect((await login(ana.email, newPassword)).statusCode).toBe(200);
+  });
+});
+
+describe('GET /redefinir-senha', () => {
+  it('serve a página com CSP restrita e sem cache', async () => {
+    const response = await ctx.app.inject('/redefinir-senha');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toContain('text/html');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['content-security-policy']).toContain(
+      "default-src 'none'",
+    );
+    expect(response.body).toContain('Nova senha');
   });
 });
 
