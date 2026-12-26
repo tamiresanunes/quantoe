@@ -20,11 +20,13 @@ import { useStores } from '@/features/stores/store-context';
 import { colors } from '@/theme/colors';
 import { fontFamilies } from '@/theme/typography';
 import type { Store } from '@/types/models';
+import { ImageUploadError } from '@/services/image-upload-error';
 
 type EditStoreModalProps = {
   store: Store | null;
   onClose: () => void;
-  onSaved: (store: Store) => void;
+  /** `imageError` vem quando a loja foi salva, mas o logo não foi enviado. */
+  onSaved: (store: Store, imageError?: string) => void;
 };
 
 export function EditStoreModal(props: EditStoreModalProps) {
@@ -88,6 +90,10 @@ function EditStoreForm({
       });
       onSaved(updated);
     } catch (cause) {
+      if (cause instanceof ImageUploadError) {
+        onSaved(cause.saved as Store, cause.message);
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message

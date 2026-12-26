@@ -1,20 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import {
-  brandTiers,
-  type Brand,
-  type BrandTier,
-} from '@/features/brands/brand-types';
+import { brandTiers, type Brand } from '@/features/brands/brand-types';
 import { systemBrands } from '@/mocks/fixtures/brands';
 import { mockAuthService } from '@/services/mock/mock-auth-service';
 
-export type BrandInput = {
-  name: string;
-  tier: BrandTier;
-  minValue: number;
-  maxValue: number;
-  country: string;
-};
+import type {
+  BrandInput,
+  BrandService,
+} from '@/services/contracts/catalog-service';
+
+export type { BrandInput };
 
 function storageKey(ownerId: string) {
   return `@quantoe/brands/v1/${encodeURIComponent(ownerId)}`;
@@ -125,7 +120,7 @@ function validatedInput(
   };
 }
 
-export const mockBrandService = {
+export const mockBrandService: BrandService = {
   async list(ownerId: string): Promise<Brand[]> {
     const custom = await readCustom(ownerId);
     return [...systemBrands, ...custom].map((brand) => ({ ...brand }));

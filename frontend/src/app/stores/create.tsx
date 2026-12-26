@@ -28,9 +28,13 @@ import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
+import { ImageUploadError } from '@/services/image-upload-error';
 
 export default function CreateStoreScreen() {
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, photoFailed } = useLocalSearchParams<{
+    from?: string;
+    photoFailed?: string;
+  }>();
   const { heroHeight, heroCardTop, contentWidth, cardPadding } =
     useResponsiveLayout();
   const { user, signOut } = useAuth();
@@ -75,6 +79,14 @@ export default function CreateStoreScreen() {
       });
       router.replace('/home');
     } catch (cause) {
+      if (cause instanceof ImageUploadError) {
+        // A loja foi criada; a lista de lojas avisa sobre o logo.
+        router.replace({
+          pathname: '/stores',
+          params: { storeCreated: '1', logoFailed: '1' },
+        });
+        return;
+      }
       setError(
         cause instanceof Error
           ? cause.message
@@ -221,6 +233,16 @@ export default function CreateStoreScreen() {
                 value={city}
               />
             </View>
+
+            {photoFailed === '1' ? (
+              <AppFeedback
+                compact
+                variant="error"
+                title="Conta criada, mas a foto não foi enviada"
+                message="Você pode adicioná-la depois em Meus dados."
+                onDismiss={() => router.setParams({ photoFailed: '' })}
+              />
+            ) : null}
 
             {error ? (
               <AppFeedback

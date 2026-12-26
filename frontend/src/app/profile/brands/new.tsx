@@ -25,12 +25,12 @@ import {
   type Brand,
   type BrandTier,
 } from '@/features/brands/brand-types';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
+import { brandService } from '@/services';
 
 function parseCurrency(value: string): number | null {
   const trimmed = value.trim();
@@ -76,7 +76,7 @@ export default function BrandFormScreen() {
   useEffect(() => {
     if (!editId || !user) return;
     let mounted = true;
-    mockBrandService
+    brandService
       .list(user.id)
       .then((items) => {
         if (!mounted) return;
@@ -136,9 +136,9 @@ export default function BrandFormScreen() {
         tier,
       };
       if (editingBrand) {
-        await mockBrandService.update(user.id, editingBrand.id, input);
+        await brandService.update(user.id, editingBrand.id, input);
       } else {
-        await mockBrandService.create(user.id, input);
+        await brandService.create(user.id, input);
       }
       if (fromPiece === '1') router.back();
       else

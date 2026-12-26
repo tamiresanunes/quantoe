@@ -2,7 +2,7 @@
 
 > Precificação assistida e gestão de estoque para brechós.
 
-**Status:** planejamento concluído; estrutura inicial do aplicativo Expo em implementação na issue #01. Backend ainda não iniciado.
+**Status:** frontend com dados simulados concluído (issues #01–#15); backend em implementação (milestone 06, a partir da issue #16).
 
 O **QuantoÉ** é um aplicativo mobile para proprietários de brechós, vendedores independentes e pequenos negócios de moda circular. Permite organizar peças em uma ou mais lojas, receber sugestões padronizadas de preço e acompanhar indicadores e alertas de estoque.
 
@@ -57,7 +57,7 @@ quantoe/
 │   │   ├── types/          # Tipos compartilhados no app
 │   │   └── utils/          # Utilitários puros
 │   └── assets/
-├── backend/                # API Fastify (a implementar na milestone 06)
+├── backend/                # API Fastify + Prisma (milestone 06)
 │   ├── src/
 │   │   ├── modules/        # Domínios da API
 │   │   ├── plugins/        # Plugins e infraestrutura Fastify
@@ -70,7 +70,7 @@ quantoe/
 └── README.md
 ```
 
-**Atenção:** esta é a estrutura alvo. O projeto Expo e as rotas iniciais já existem em `frontend/`; os demais módulos serão criados conforme as issues. A criação efetiva do backend ocorrerá na milestone 06.
+**Atenção:** esta é a estrutura alvo. O projeto Expo e as rotas iniciais já existem em `frontend/`; os demais módulos serão criados conforme as issues. O backend foi iniciado na issue #16; os módulos de domínio serão criados nas issues #17–#24.
 
 ## Estratégia de desenvolvimento
 
@@ -102,12 +102,42 @@ npm install
 npm run start
 ```
 
-O backend terá instruções próprias após sua inicialização na milestone 06. Não é necessário executar PostgreSQL ou Supabase para desenvolver as primeiras telas com mocks.
+Para rodar a API, siga [backend/README.md](backend/README.md). O app continua funcionando com mocks sem precisar do backend.
+
+### App ligado à API
+
+Com `EXPO_PUBLIC_DATA_SOURCE=api`, o app usa a API para login, perfil, lojas, categorias, marcas, peças, precificação, movimentações, preferências de estoque e para a busca e os filtros do estoque (texto, categoria, marca, conservação, status, faixa de preço e ordenação por preço). Alertas (peças paradas, estoque baixo e esgotadas) vêm de `GET /stores/:id/alerts` e os indicadores da tela inicial e de Relatórios vêm de `GET /stores/:id/indicators`, calculados com as preferências salvas da loja ativa; as telas pedem os dados de novo ao serem abertas e depois de cadastrar, editar ou movimentar peças. Os atalhos "Com alerta", "Estoque baixo" e "Esgotadas" do estoque usam esses alertas sobre o resultado da busca. No modo simulado, os mesmos cálculos rodam no aparelho.
+
+Diferenças em relação aos dados simulados:
+
+- A **loja ativa** fica salva no aparelho (a API não guarda essa escolha); sem escolha salva, vale a primeira loja.
+- O **código da peça** (`QE-0001`...) é gerado pela API no cadastro.
+- A peça já nasce com **preço final igual ao sugerido**.
+- Mudar a **quantidade** na edição da peça vira uma movimentação de ajuste no histórico.
+- O **estoque mínimo** não aparece no cadastro de categoria: ele é configurado por loja, em Preferências de estoque.
+- A **peça avulsa** da tela Precificar pede uma categoria, porque toda peça da API pertence a uma.
+
+1. Suba a API (`npm run dev`, com Supabase, ou `npm run dev:local-auth`, sem Supabase) com `CORS_ORIGINS=http://localhost:8081` no `backend/.env`.
+2. Em `frontend/.env` (veja `frontend/.env.example`):
+
+   ```bash
+   EXPO_PUBLIC_DATA_SOURCE=api
+   EXPO_PUBLIC_API_URL=http://localhost:3333
+   ```
+
+   No emulador Android, use `http://10.0.2.2:3333`; num celular físico, o IP do computador na rede (ex.: `http://192.168.0.10:3333`).
+3. `npm run start` e abra o app. Depois de mudar o `.env`, reinicie o Expo com `npx expo start --clear`.
+
+A sessão guarda só o refresh token: no celular, no armazenamento seguro do sistema (`expo-secure-store`); na web, no `localStorage`. O access token fica só na memória e é renovado sozinho antes de expirar. Se a renovação falhar, o app volta para o login.
+
+`expo-secure-store` é um módulo nativo novo: no Expo Go ele já vem incluído, mas um *development build* precisa ser gerado de novo. Fotos de perfil, logos e fotos das peças são enviadas para a API, que as guarda no Supabase Storage. No modo `mock`, elas ficam só no aparelho.
 
 ## Convenções e documentação
 
 - [Convenções de desenvolvimento](docs/CONVENTIONS.md): TypeScript, organização, Git, testes e segurança.
 - [Modelos e dados simulados](docs/MOCK_DATA.md): contratos, fixtures, precificação e serviços mockados.
+- [Testes de ponta a ponta](docs/TESTES_E2E.md): jornadas validadas na versão 1.0.0 e como repetir.
+- [Build da versão inicial](docs/RELEASE.md): perfis do EAS (`demo` com dados simulados e `api`) e como gerar o APK.
 
 ## Decisões ainda sujeitas a validação
 

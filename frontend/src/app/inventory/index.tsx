@@ -18,19 +18,14 @@ import { useAuth } from '@/features/auth/auth-context';
 import type { Brand } from '@/features/brands/brand-types';
 import { InventoryPieceCard } from '@/features/inventory/inventory-piece-card';
 import { conditions } from '@/features/inventory/piece-attributes';
-import { stockAlertForPiece } from '@/features/inventory/stock-alerts';
 import {
   InventoryEmptyState,
   InventoryLoadingState,
 } from '@/features/inventory/inventory-states';
 import { useStores } from '@/features/stores/store-context';
-import {
-  defaultStockPreferences,
-  type StockPreferences,
-} from '@/features/stores/stock-preferences';
-import { storeService } from '@/services';
-import { mockBrandService } from '@/services/mock/mock-brand-service';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
+import { useStoreInsights } from '@/features/stores/use-store-insights';
+import { brandService, categoryService, storeService } from '@/services';
+import type { PieceSearch } from '@/services/contracts/store-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
@@ -64,13 +59,6 @@ function parsePrice(value: string) {
     (grouped ? input.replace(/\./g, '') : input).replace(',', '.'),
   );
   return Number.isFinite(number) && number >= 0 ? number : NaN;
-}
-
-function normalize(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('pt-BR');
 }
 
 export default function InventoryScreen() {
@@ -108,9 +96,6 @@ function InventoryContent({
   const [notice, setNotice] = useState(created === '1' || priced === '1');
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
-  const [preferences, setPreferences] = useState<StockPreferences>(
-    defaultStockPreferences,
-  );
   const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery ?? '');
@@ -136,23 +121,26 @@ function InventoryContent({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [view, setView] = useState<'pieces' | 'categories'>('pieces');
   const [priceOrder, setPriceOrder] = useState<'none' | 'asc' | 'desc'>('none');
+  const [searchResult, setSearchResult] = useState<{
+    key: string;
+    storeId: string;
+    pieces: StorePiece[];
+    error?: string;
+  } | null>(null);
 
   const ownerId = user?.id;
   const storeId = activeStore?.id;
-  const optionsLoading = !!storeId && loadedStoreId !== storeId;
+  const insights = useStoreInsights({ alerts: true });
+  const optionsLoading =
+    (!!storeId && loadedStoreId !== storeId) || insights.loading;
   useEffect(() => {
     if (!ownerId || !storeId) return;
     let active = true;
-    Promise.all([
-      mockCategoryService.list(ownerId),
-      mockBrandService.list(ownerId),
-      storeService.getStockPreferences(ownerId, storeId),
-    ])
-      .then(([nextCategories, nextBrands, nextPreferences]) => {
+    Promise.all([categoryService.list(ownerId), brandService.list(ownerId)])
+      .then(([nextCategories, nextBrands]) => {
         if (!active) return;
         setCategories(nextCategories);
         setBrands(nextBrands);
-        setPreferences(nextPreferences);
         setOptionsError(null);
       })
       .catch((cause) => {
@@ -180,7 +168,7 @@ function InventoryContent({
     brands.find((brand) => brand.id === piece.brandId)?.name ??
     'Marca pendente';
   const alertFor = (piece: StorePiece) =>
-    stockAlertForPiece(piece, categories, preferences);
+    insights.alerts?.pieceStock[piece.id]?.alert ?? null;
   const availableCategories = categories.filter((category) =>
     activePieces.some((piece) => piece.categoryId === category.id),
   );
@@ -194,7 +182,6 @@ function InventoryContent({
     (piece) =>
       !piece.brandId || !brands.some((brand) => brand.id === piece.brandId),
   );
-  const search = normalize(query.trim());
   const minimum = parsePrice(minPrice);
   const maximum = parsePrice(maxPrice);
   const invalidPrice =
@@ -209,57 +196,86 @@ function InventoryContent({
     statusFilter !== 'all',
     minimum !== null || maximum !== null,
   ].filter(Boolean).length;
-  const visible = activePieces
-    .filter((piece) => {
-      const matchesSearch =
-        !search ||
-        normalize(
-          `${piece.name} ${piece.code ?? ''} ${brandName(piece)} ${categoryName(categoryKey(piece))}`,
-        ).includes(search);
-      const alert = alertFor(piece);
-      const matchesAlert =
-        alertFilter === 'all' ||
-        (alertFilter === 'alerts' && alert !== null) ||
-        alertFilter === alert;
-      const matchesCategory =
-        categoryFilter === 'all' || categoryKey(piece) === categoryFilter;
-      const matchesBrand =
-        brandFilter === 'all' ||
-        (brandFilter === UNBRANDED
-          ? !piece.brandId ||
-            !brands.some((brand) => brand.id === piece.brandId)
-          : piece.brandId === brandFilter);
-      const matchesCondition =
-        conditionFilter === 'all' || piece.condition === conditionFilter;
-      const matchesStatus =
-        statusFilter === 'all' ||
-        (statusFilter === PENDING
-          ? !piece.status
-          : piece.status === statusFilter);
-      const matchesPrice =
-        !invalidPrice &&
-        (minimum === null ||
-          (piece.salePrice !== undefined && piece.salePrice >= minimum)) &&
-        (maximum === null ||
-          (piece.salePrice !== undefined && piece.salePrice <= maximum));
-      return (
-        matchesSearch &&
-        matchesAlert &&
-        matchesCategory &&
-        matchesBrand &&
-        matchesCondition &&
-        matchesStatus &&
-        matchesPrice
-      );
-    })
-    .sort((a, b) => {
-      if (priceOrder === 'none') return 0;
-      const aPrice = a.salePrice;
-      const bPrice = b.salePrice;
-      if (aPrice === undefined) return 1;
-      if (bPrice === undefined) return -1;
-      return priceOrder === 'asc' ? aPrice - bPrice : bPrice - aPrice;
-    });
+
+  // Critérios que a consulta do estoque resolve (API ou dados simulados).
+  // Alertas e os casos "sem categoria/marca/status" ficam no aparelho.
+  const criteria: PieceSearch = {
+    ...(query.trim() ? { search: query.trim() } : {}),
+    ...(categoryFilter !== 'all' && categoryFilter !== UNCATEGORIZED
+      ? { categoryId: categoryFilter }
+      : {}),
+    ...(brandFilter !== 'all' && brandFilter !== UNBRANDED
+      ? { brandId: brandFilter }
+      : {}),
+    ...(conditionFilter !== 'all' ? { condition: conditionFilter } : {}),
+    ...(statusFilter !== 'all' && statusFilter !== PENDING
+      ? { status: statusFilter }
+      : {}),
+    ...(minimum !== null && !invalidPrice ? { minPrice: minimum } : {}),
+    ...(maximum !== null && !invalidPrice ? { maxPrice: maximum } : {}),
+    ...(priceOrder !== 'none'
+      ? { sort: priceOrder === 'asc' ? 'price_asc' : 'price_desc' }
+      : {}),
+  };
+  const criteriaKey = JSON.stringify(criteria);
+  const usesSearch = !invalidPrice && Object.keys(criteria).length > 0;
+
+  useEffect(() => {
+    if (!ownerId || !storeId || !usesSearch) return;
+    let active = true;
+    // Espera a digitação parar antes de consultar.
+    const timer = setTimeout(() => {
+      storeService
+        .searchPieces(ownerId, storeId, JSON.parse(criteriaKey) as PieceSearch)
+        .then((pieces) => {
+          if (active) setSearchResult({ key: criteriaKey, storeId, pieces });
+        })
+        .catch((cause) => {
+          if (active)
+            setSearchResult({
+              key: criteriaKey,
+              storeId,
+              pieces: [],
+              error:
+                cause instanceof Error
+                  ? cause.message
+                  : 'Não foi possível pesquisar as peças.',
+            });
+        });
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+    // activePieces: pesquisa de novo depois de cadastrar ou editar peças.
+  }, [ownerId, storeId, usesSearch, criteriaKey, activePieces]);
+
+  const currentSearch =
+    searchResult?.key === criteriaKey && searchResult.storeId === storeId
+      ? searchResult
+      : null;
+  const searching = usesSearch && !currentSearch;
+  const searchError = usesSearch ? (currentSearch?.error ?? null) : null;
+  const found = invalidPrice
+    ? []
+    : usesSearch
+      ? (currentSearch?.pieces ?? [])
+      : activePieces;
+  const visible = found.filter((piece) => {
+    const alert = alertFor(piece);
+    const matchesAlert =
+      alertFilter === 'all' ||
+      (alertFilter === 'alerts' && alert !== null) ||
+      alertFilter === alert;
+    const matchesCategory =
+      categoryFilter !== UNCATEGORIZED || categoryKey(piece) === UNCATEGORIZED;
+    const matchesBrand =
+      brandFilter !== UNBRANDED ||
+      !piece.brandId ||
+      !brands.some((brand) => brand.id === piece.brandId);
+    const matchesStatus = statusFilter !== PENDING || !piece.status;
+    return matchesAlert && matchesCategory && matchesBrand && matchesStatus;
+  });
   const groupKeys = [
     ...availableCategories.map((category) => category.id),
     ...(hasUncategorized ? [UNCATEGORIZED] : []),
@@ -632,7 +648,11 @@ function InventoryContent({
         </View>
 
         <View style={[s.body, { width: contentWidth }]}>
-          {!loading && !optionsLoading && activePieces.length > 0 ? (
+          {!loading &&
+          !optionsLoading &&
+          !searching &&
+          !searchError &&
+          activePieces.length > 0 ? (
             <Text style={s.resultCount}>
               {visible.length}{' '}
               {visible.length === 1 ? 'peça encontrada' : 'peças encontradas'}
@@ -658,10 +678,27 @@ function InventoryContent({
               onDismiss={() => setOptionsError(null)}
             />
           ) : null}
+          {insights.error ? (
+            <AppFeedback
+              compact
+              variant="error"
+              title={`Alertas indisponíveis: ${insights.error}`}
+            />
+          ) : null}
           {loading || optionsLoading ? (
             <InventoryLoadingState cardWidth={cardWidth} />
           ) : error ? (
             <AppFeedback compact variant="error" title={error} />
+          ) : searchError ? (
+            <InventoryEmptyState
+              icon="search"
+              title="Não foi possível pesquisar"
+              message={searchError}
+              actionLabel="Limpar busca e filtros"
+              onAction={clearFilters}
+            />
+          ) : searching ? (
+            <InventoryLoadingState cardWidth={cardWidth} />
           ) : !activeStore ? (
             <InventoryEmptyState
               title="Nenhuma loja ativa"

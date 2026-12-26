@@ -8,6 +8,11 @@ import type {
 } from '@/types/models';
 import type { StockPreferences } from '@/features/stores/stock-preferences';
 
+/**
+ * Logo e foto: um link (já salvo) ou o endereço de uma imagem escolhida no
+ * aparelho, que o serviço envia; `null` remove. Se só o envio da imagem
+ * falhar, o serviço lança ImageUploadError com o registro salvo.
+ */
 export interface CreateStoreInput {
   ownerId: ID;
   name: string;
@@ -41,6 +46,73 @@ export interface PricingPieceInput {
   salePrice: number;
 }
 
+/** Peça avulsa criada na tela de precificar. */
+export interface QuickPieceInput extends PricingPieceInput {
+  categoryId: ID;
+}
+
+export type PricingPreviewInput = Omit<PricingPieceInput, 'salePrice'>;
+
+export interface PricingPreview {
+  brandPoints: number;
+  conditionPoints: number;
+  stylePoints: number;
+  score: number;
+  /** Valorização aplicada, em %. */
+  percent: number;
+  /** Em reais. */
+  suggestedPrice: number;
+}
+
+export type PieceStockAlert = { alert: 'low' | 'exhausted'; minimum: number };
+
+/** Alertas da loja (RF08, RF09) calculados com as preferências salvas. */
+export interface StoreAlerts {
+  /** Limite de dias para peça parada, das preferências da loja. */
+  idleDays: number;
+  idlePieces: { piece: StorePiece; days: number; limit: number }[];
+  lowCategories: {
+    category: { id: ID; name: string };
+    quantity: number;
+    minimum: number;
+  }[];
+  /** Alerta de estoque de cada peça, pelo id; peças sem alerta ficam de fora. */
+  pieceStock: Record<ID, PieceStockAlert>;
+}
+
+export type CategoryIndicator = {
+  id: string;
+  name: string;
+  quantity: number;
+  potentialSale: number;
+};
+
+/** Indicadores do estoque ativo (RF11), em reais. */
+export interface InventoryIndicators {
+  totalPieces: number;
+  listingCount: number;
+  invested: number;
+  potentialSale: number;
+  potentialProfit: number;
+  pricedPieces: number;
+  byCategory: CategoryIndicator[];
+}
+
+export type PieceSort = 'recent' | 'price_asc' | 'price_desc';
+
+/** Critérios da busca do estoque (RF10). Todos valem juntos. */
+export interface PieceSearch {
+  search?: string;
+  categoryId?: ID;
+  brandId?: ID;
+  condition?: PieceCondition;
+  status?: PieceStatus;
+  /** Faixa do preço final, em reais, incluindo as pontas. */
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: PieceSort;
+}
+
 export type MovePieceInput =
   | {
       direction: 'in';
@@ -58,6 +130,11 @@ export type MovePieceInput =
 export interface StoreService {
   listByOwner(ownerId: ID): Promise<Store[]>;
   listPieces(ownerId: ID, storeId: ID): Promise<StorePiece[]>;
+  searchPieces(
+    ownerId: ID,
+    storeId: ID,
+    criteria: PieceSearch,
+  ): Promise<StorePiece[]>;
   nextPieceCode(ownerId: ID): Promise<string>;
   createPiece(
     ownerId: ID,
@@ -68,8 +145,12 @@ export interface StoreService {
     ownerId: ID,
     storeId: ID,
     name: string,
-    input: PricingPieceInput,
+    input: QuickPieceInput,
   ): Promise<StorePiece>;
+  previewPricing(
+    ownerId: ID,
+    input: PricingPreviewInput,
+  ): Promise<PricingPreview>;
   pricePiece(
     ownerId: ID,
     storeId: ID,
@@ -103,6 +184,8 @@ export interface StoreService {
   remove(ownerId: ID, storeId: ID): Promise<void>;
   setActive(ownerId: ID, storeId: ID): Promise<Store>;
   getStockPreferences(ownerId: ID, storeId: ID): Promise<StockPreferences>;
+  getAlerts(ownerId: ID, storeId: ID): Promise<StoreAlerts>;
+  getIndicators(ownerId: ID, storeId: ID): Promise<InventoryIndicators>;
   saveStockPreferences(
     ownerId: ID,
     storeId: ID,

@@ -21,13 +21,13 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { LoadingState } from '@/components/loading-state';
 import { useAuth } from '@/features/auth/auth-context';
-import { mockCategoryService } from '@/services/mock/mock-category-service';
 import { cardSurface } from '@/theme/card';
 import { colors } from '@/theme/colors';
 import { useResponsiveLayout } from '@/theme/responsive';
 import { layout } from '@/theme/spacing';
 import { fontFamilies, fontSizes } from '@/theme/typography';
 import type { Category } from '@/types/models';
+import { categoryService } from '@/services';
 
 type Notice = { variant: 'success' | 'error'; title: string; message?: string };
 
@@ -54,7 +54,7 @@ export default function CategoriesScreen() {
   useEffect(() => {
     if (!user) return;
     let mounted = true;
-    mockCategoryService
+    categoryService
       .list(user.id)
       .then((items) => {
         if (mounted) {
@@ -94,7 +94,7 @@ export default function CategoriesScreen() {
     if (!user || busy) return;
     setBusy(true);
     try {
-      setCategories(await mockCategoryService.list(user.id));
+      setCategories(await categoryService.list(user.id));
       setLoadError(null);
     } catch (cause) {
       setLoadError(errorMessage(cause));
@@ -116,7 +116,7 @@ export default function CategoriesScreen() {
     setBusy(true);
     setNotice(null);
     try {
-      const updated = await mockCategoryService.update(
+      const updated = await categoryService.update(
         user.id,
         editTarget.id,
         editName,
@@ -146,7 +146,7 @@ export default function CategoriesScreen() {
     setBusy(true);
     setNotice(null);
     try {
-      await mockCategoryService.remove(user.id, deleteTarget.id);
+      await categoryService.remove(user.id, deleteTarget.id);
       setCategories((current) =>
         current.filter((item) => item.id !== deleteTarget.id),
       );
