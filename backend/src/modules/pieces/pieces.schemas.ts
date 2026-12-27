@@ -110,7 +110,7 @@ export const createPieceBodySchema = z.object({
   photoUrl: pieceFields.photoUrl.optional(),
   quantity: quantitySchema.default(1),
   status: pieceFields.status.default('available'),
-  /** Opcional: sem ele, o preço final começa igual ao sugerido. */
+  /** Opcional: sem ele, a peça fica sem preço final até ser precificada. */
   finalPriceCents: finalPriceSchema.optional(),
 });
 

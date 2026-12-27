@@ -112,7 +112,7 @@ Diferenças em relação aos dados simulados:
 
 - A **loja ativa** fica salva no aparelho (a API não guarda essa escolha); sem escolha salva, vale a primeira loja.
 - O **código da peça** (`QE-0001`...) é gerado pela API no cadastro.
-- A peça já nasce com **preço final igual ao sugerido**.
+- A peça só cadastrada fica **sem preço final** até ser precificada; o preço sugerido já é calculado no cadastro.
 - Mudar a **quantidade** na edição da peça vira uma movimentação de ajuste no histórico.
 - O **estoque mínimo** não aparece no cadastro de categoria: ele é configurado por loja, em Preferências de estoque.
 - A **peça avulsa** da tela Precificar pede uma categoria, porque toda peça da API pertence a uma.

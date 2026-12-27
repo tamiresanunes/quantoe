@@ -148,7 +148,8 @@ describe('POST /stores/:storeId/pieces', () => {
       status: 'available',
       // Gucci (luxo, 40) + excelente (30) + vintage (20) = 90 → +140%.
       suggestedPriceCents: 24000,
-      finalPriceCents: 24000,
+      // Só cadastrar não precifica: o preço final fica em aberto.
+      finalPriceCents: null,
     });
   });
 
