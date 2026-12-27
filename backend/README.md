@@ -293,7 +293,7 @@ Rotas autenticadas, sempre dentro de uma loja do usuário. Loja ou peça de outr
 | `status`                                          | Opcional, padrão `available`.                                                                                                         |
 | `acquisitionPlace`, `size`, `collection`, `notes` | Opcionais (até 100, 20, 80 e 500 caracteres). Texto vazio vira `null`.                                                                |
 | `photoUrl`                                        | Opcional, URL `http(s)`.                                                                                                              |
-| `finalPriceCents`                                 | Opcional, inteiro em centavos > 0. Sem ele, começa igual ao sugerido.                                                                 |
+| `finalPriceCents`                                 | Opcional, inteiro em centavos > 0. Sem ele, `null` até precificar.                                                                    |
 
 - Cada peça recebe um código sequencial por usuário (`QE-0001`, `QE-0002`...), compartilhado entre as lojas. O contador fica em `users.piece_sequence` e é incrementado na mesma transação do cadastro, então cadastros simultâneos não repetem número.
 - `suggestedPriceCents` é calculado no cadastro (veja Precificação).
@@ -340,13 +340,13 @@ O motor fica em `src/modules/pricing/pricing.ts`, como função pura (`calculate
 
 Quando cada preço muda:
 
-| Evento                                                     | Preço sugerido                              | Preço final                                       |
-| ---------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------- |
-| Cadastro                                                   | Calculado                                   | Igual ao sugerido, ou o `finalPriceCents` enviado |
-| Edição de marca, conservação, estilo ou preço de aquisição | Recalculado                                 | Não muda                                          |
-| Edição de outros campos                                    | Não muda                                    | Não muda                                          |
-| `PUT .../price`                                            | Atualizado                                  | O valor enviado                                   |
-| Classificação de uma marca personalizada muda              | Recalculado nas peças não vendidas da marca | Não muda                                          |
+| Evento                                                     | Preço sugerido                              | Preço final                                    |
+| ---------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------- |
+| Cadastro                                                   | Calculado                                   | Vazio (`null`), ou o `finalPriceCents` enviado |
+| Edição de marca, conservação, estilo ou preço de aquisição | Recalculado                                 | Não muda                                       |
+| Edição de outros campos                                    | Não muda                                    | Não muda                                       |
+| `PUT .../price`                                            | Atualizado                                  | O valor enviado                                |
+| Classificação de uma marca personalizada muda              | Recalculado nas peças não vendidas da marca | Não muda                                       |
 
 ## Consulta e filtros do estoque (RF10)
 

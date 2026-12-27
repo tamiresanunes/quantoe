@@ -248,7 +248,7 @@ export function createPiecesService({
         quantity: input.quantity,
         status: input.status,
         suggestedPriceCents,
-        finalPriceCents: input.finalPriceCents ?? suggestedPriceCents,
+        finalPriceCents: input.finalPriceCents ?? null,
       });
       return pieceToDto(piece);
     },

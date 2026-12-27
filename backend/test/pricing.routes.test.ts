@@ -172,12 +172,28 @@ describe('POST /pricing/preview', () => {
 });
 
 describe('preço no cadastro e na edição', () => {
-  it('o preço final começa igual ao sugerido', async () => {
+  it('só cadastrar calcula a sugestão, mas não define o preço final', async () => {
     const piece = await createPiece();
 
     expect(ctx.pieces.rows.get(piece.id)).toMatchObject({
       suggestedPriceCents: 24000,
-      finalPriceCents: 24000,
+      finalPriceCents: null,
+    });
+  });
+
+  it('editar uma peça sem preço não define o preço final', async () => {
+    const piece = await createPiece();
+
+    const response = await ctx.app.inject({
+      method: 'PATCH',
+      url: pieceUrl(piece.id),
+      headers: ana.headers,
+      payload: { condition: 'fair' },
+    });
+
+    expect(response.json().piece).toMatchObject({
+      suggestedPriceCents: 20000,
+      finalPriceCents: null,
     });
   });
 
@@ -293,6 +309,24 @@ describe('GET /stores/:storeId/pieces/:pieceId/pricing', () => {
     });
   });
 
+  it('sem preço final, mostra a sugestão e deixa o lucro final vazio', async () => {
+    const piece = await createPiece();
+
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: pieceUrl(piece.id, '/pricing'),
+      headers: ana.headers,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().pricing).toMatchObject({
+      suggestedPriceCents: 24000,
+      finalPriceCents: null,
+      finalProfitCents: null,
+      finalPercent: null,
+    });
+  });
+
   it('sem custo de aquisição, não calcula a valorização final', async () => {
     const piece = await createPiece({
       acquisitionPriceCents: 0,
@@ -340,7 +374,7 @@ describe('PUT /stores/:storeId/pieces/:pieceId/price', () => {
     ['acima do limite', 1_000_000_001],
     ['em texto', '21990'],
   ])('rejeita preço final %s', async (_case, finalPriceCents) => {
-    const piece = await createPiece();
+    const piece = await createPiece({ finalPriceCents: 24000 });
 
     const response = await ctx.app.inject({
       method: 'PUT',
@@ -355,7 +389,7 @@ describe('PUT /stores/:storeId/pieces/:pieceId/price', () => {
   });
 
   it('não altera nem mostra o preço de peça de outra pessoa', async () => {
-    const piece = await createPiece();
+    const piece = await createPiece({ finalPriceCents: 24000 });
 
     const put = await ctx.app.inject({
       method: 'PUT',
